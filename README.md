@@ -31,11 +31,11 @@ Payment failures contribute 44% of the weighted risk score. The top 20 accounts 
 - Reconciles contracted, billed, and collected revenue.
 - Scores silent churn, deterioration, discount, and payment risk at customer level.
 - Produces a prioritized account scorecard, seven analytical charts, validation reports, and an interactive executive dashboard.
-- Runs 19 automated data-quality and analytical-integrity checks.
+- Runs automated data-quality and analytical-integrity checks inside the pipeline, plus unit tests via `pytest`.
 
 ## Run Locally
 
-Requires Python 3.10 or newer.
+Requires Python 3.10 or newer; CI currently tests Python 3.12.
 
 ```bash
 git clone https://github.com/mfidalgomartins/revenue-leakage-intelligence.git
@@ -56,7 +56,20 @@ Open `dashboard/executive_dashboard.html` after the pipeline completes:
 open dashboard/executive_dashboard.html  # macOS
 ```
 
-Generated source data, processed tables, charts, and reports are intentionally excluded from version control. The tracked dashboard is the publicly deployed artifact.
+Run all commands from the repository root. `scripts/explore_data.py` and `scripts/run_analysis.py` are optional follow-up scripts and expect `python scripts/run_pipeline.py` to have generated the raw and processed CSVs first.
+
+Generated source data, processed tables, charts, and `outputs/reports/*` are intentionally excluded from version control. The tracked dashboard and PDF in `docs/` are publication artifacts.
+
+## Outputs
+
+| Path | Produced by | Purpose |
+|---|---|---|
+| `data/raw/*.csv` | `run_pipeline.py` | Synthetic source tables |
+| `data/processed/*.csv` | `run_pipeline.py` | Analytical outputs |
+| `outputs/charts/*.png` | `run_pipeline.py` | Core charts |
+| `outputs/charts/analysis/*.png` | `run_analysis.py` | Extended analysis charts |
+| `outputs/reports/*.json`, `*.txt` | pipeline/scripts | Validation and analysis reports |
+| `dashboard/executive_dashboard.html` | `run_pipeline.py` | Tracked dashboard artifact |
 
 ## Analytical Design
 
@@ -103,6 +116,7 @@ tests/
 - Scores indicate prioritization signals, not causation or forecast probabilities.
 - The model excludes external market, support, contract, and CRM signals.
 - The dashboard loads Chart.js and Geist fonts from jsDelivr, so interactive rendering requires internet access.
+- For offline or production deployment, vendor external dashboard assets instead of loading them from a CDN.
 
 ## License
 

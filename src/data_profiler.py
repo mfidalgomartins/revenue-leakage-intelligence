@@ -8,6 +8,9 @@ from datetime import datetime
 
 def profile_dataframe(df, name="dataset"):
     """Run comprehensive profiling on a DataFrame."""
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df deve ser um pandas DataFrame.")
+
     report = {
         "dataset_name": name,
         "profiled_at": datetime.now().isoformat(),
@@ -53,10 +56,11 @@ def profile_dataframe(df, name="dataset"):
             })
         elif df[col].dtype == "object":
             vc = df[col].value_counts()
+            text_values = df[col].dropna().astype("string")
+            avg_length = text_values.str.len().mean()
             col_info.update({
                 "top_values": vc.head(5).to_dict(),
-                "avg_length": round(df[col].dropna().str.len().mean(), 1)
-                if df[col].dropna().str.len().mean() else None,
+                "avg_length": round(float(avg_length), 1) if pd.notna(avg_length) else None,
             })
 
         report["columns"][col] = col_info

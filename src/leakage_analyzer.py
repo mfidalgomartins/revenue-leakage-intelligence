@@ -9,10 +9,29 @@ import numpy as np
 
 def _require_columns(df, required_cols, context):
     """Fail fast when required columns are missing."""
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError(f"{context}: esperado pandas DataFrame.")
     missing = [col for col in required_cols if col not in df.columns]
     if missing:
         missing_str = ", ".join(missing)
         raise ValueError(f"{context}: colunas obrigatórias em falta: {missing_str}")
+
+
+def _require_positive_int(value, name):
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{name} deve ser um inteiro positivo.")
+
+
+def _require_score_threshold(value, name):
+    if isinstance(value, bool) or not np.isfinite(value) or not 0 < value <= 100:
+        raise ValueError(f"{name} deve estar entre 0 e 100 e ser maior que zero.")
+
+
+def _safe_share_dict(series):
+    total = series.sum()
+    if total <= 0:
+        return {key: 0.0 for key in series.index}
+    return round(series / total * 100, 1).to_dict()
 
 
 # ---------------------------------------------------------------------------
@@ -31,6 +50,9 @@ def detect_silent_churn(revenue_df, lookback=3, engagement_threshold=30):
         ["customer_id", "month", "engagement_score", "mrr_billed"],
         "detect_silent_churn",
     )
+    _require_positive_int(lookback, "lookback")
+    _require_score_threshold(engagement_threshold, "engagement_threshold")
+
     df = revenue_df.copy()
     df["month"] = pd.to_datetime(df["month"])
     df = df.sort_values(["customer_id", "month"])
@@ -40,10 +62,9 @@ def detect_silent_churn(revenue_df, lookback=3, engagement_threshold=30):
     recent = df[df["month"].isin(latest_months)]
 
     engagement_trend = (
-        recent.groupby("customer_id")
-        .apply(lambda g: _slope(g["engagement_score"]), include_groups=False)
-        .reset_index()
-        .rename(columns={0: "engagement_slope"})
+        recent.groupby("customer_id")["engagement_score"]
+        .agg(_slope)
+        .reset_index(name="engagement_slope")
     )
 
     latest = recent.groupby("customer_id").agg(
@@ -67,10 +88,11 @@ def detect_silent_churn(revenue_df, lookback=3, engagement_threshold=30):
 
 def _slope(series):
     """Simple linear slope over a series."""
-    if len(series) < 2:
+    clean = pd.to_numeric(series, errors="coerce").dropna()
+    if len(clean) < 2:
         return 0
-    x = np.arange(len(series))
-    coeffs = np.polyfit(x, series.values, 1)
+    x = np.arange(len(clean))
+    coeffs = np.polyfit(x, clean.values, 1)
     return round(coeffs[0], 3)
 
 
@@ -88,6 +110,8 @@ def detect_deterioration(revenue_df, min_months=6):
         ["customer_id", "month", "mrr_billed"],
         "detect_deterioration",
     )
+    _require_positive_int(min_months, "min_months")
+
     df = revenue_df.copy()
     df["month"] = pd.to_datetime(df["month"])
     df = df.sort_values(["customer_id", "month"])
@@ -125,7 +149,16 @@ def detect_deterioration(revenue_df, min_months=6):
             "risk_score_deterioration": round(np.clip(abs(min(change_pct, 0)) * 1.5, 0, 100), 1),
         })
 
-    return pd.DataFrame(cust_stats)
+    columns = [
+        "customer_id",
+        "mrr_first_half",
+        "mrr_second_half",
+        "mrr_change_pct",
+        "mrr_trend_slope",
+        "is_deteriorating",
+        "risk_score_deterioration",
+    ]
+    return pd.DataFrame(cust_stats, columns=columns)
 
 
 # ---------------------------------------------------------------------------
@@ -281,11 +314,11 @@ def analyze_concentration(revenue_df):
 
     # Segment concentration
     seg_rev = recent.groupby("segment")["mrr_billed"].sum()
-    seg_share = round(seg_rev / seg_rev.sum() * 100, 1).to_dict()
+    seg_share = _safe_share_dict(seg_rev)
 
     # Industry concentration
     ind_rev = recent.groupby("industry")["mrr_billed"].sum()
-    ind_share = round(ind_rev / ind_rev.sum() * 100, 1).to_dict()
+    ind_share = _safe_share_dict(ind_rev)
 
     return {
         "top_10pct_revenue_share": round(top10_share, 1),
@@ -303,11 +336,37 @@ def analyze_concentration(revenue_df):
 # 6. Composite Leakage Score
 # ---------------------------------------------------------------------------
 
-def build_leakage_scorecard(churn_df, deterioration_df, discount_df, payment_df, customers_df):
+def build_leakage_scorecard(churn_df, deterioration_df, discount_df, payment_df, customers_df, strict=True):
     """
     Combine all risk dimensions into a single customer-level scorecard.
     Weights: churn 30%, deterioration 25%, discount 20%, payment 25%.
     """
+    _require_columns(
+        customers_df,
+        ["customer_id", "company_name", "segment", "region", "industry", "annual_contract_value", "sales_rep"],
+        "build_leakage_scorecard.customers_df",
+    )
+    if strict:
+        _require_columns(
+            churn_df,
+            ["customer_id", "risk_score_churn", "avg_engagement", "engagement_slope"],
+            "build_leakage_scorecard.churn_df",
+        )
+        _require_columns(
+            deterioration_df,
+            ["customer_id", "risk_score_deterioration", "mrr_change_pct"],
+            "build_leakage_scorecard.deterioration_df",
+        )
+        _require_columns(
+            discount_df,
+            ["customer_id", "risk_score_discount", "avg_discount"],
+            "build_leakage_scorecard.discount_df",
+        )
+        _require_columns(
+            payment_df,
+            ["customer_id", "risk_score_payment", "collection_rate", "total_gap"],
+            "build_leakage_scorecard.payment_df",
+        )
     scorecard = customers_df[["customer_id", "company_name", "segment", "region",
                                "industry", "annual_contract_value", "sales_rep"]].copy()
 
@@ -370,6 +429,19 @@ def build_leakage_scorecard(churn_df, deterioration_df, discount_df, payment_df,
 
 def compute_summary_metrics(scorecard, revenue_df, concentration):
     """Compute executive-level KPI metrics."""
+    _require_columns(
+        scorecard,
+        ["annual_contract_value", "revenue_at_risk", "risk_tier"],
+        "compute_summary_metrics.scorecard",
+    )
+    _require_columns(
+        revenue_df,
+        ["month", "mrr_billed", "mrr_collected", "discount_pct"],
+        "compute_summary_metrics.revenue_df",
+    )
+    if "top_10pct_revenue_share" not in concentration or "hhi" not in concentration:
+        raise ValueError("compute_summary_metrics.concentration: chaves obrigatórias em falta.")
+
     df = revenue_df.copy()
     df["month"] = pd.to_datetime(df["month"])
 
@@ -387,7 +459,8 @@ def compute_summary_metrics(scorecard, revenue_df, concentration):
     total_collected = df["mrr_collected"].sum()
     overall_collection_rate = total_collected / total_billed * 100 if total_billed > 0 else 0
 
-    avg_discount = df[df["discount_pct"] > 0]["discount_pct"].mean()
+    avg_discount = df.loc[df["discount_pct"] > 0, "discount_pct"].mean()
+    avg_discount = 0 if pd.isna(avg_discount) else avg_discount
 
     return {
         "total_arr": float(round(total_arr, 0)),

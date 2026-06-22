@@ -68,7 +68,7 @@ def main():
 
     # Save profiles
     os.makedirs(os.path.join(output_dir, "reports"), exist_ok=True)
-    with open(os.path.join(output_dir, "reports", "data_profiles.json"), "w") as f:
+    with open(os.path.join(output_dir, "reports", "data_profiles.json"), "w", encoding="utf-8") as f:
         # Convert non-serializable items
         serializable = {}
         for k, v in profiles.items():
@@ -146,7 +146,7 @@ def main():
     print(f"\n  Processed data saved to {data_dir}/processed/")
 
     # Save summary metrics
-    with open(os.path.join(output_dir, "reports", "summary_metrics.json"), "w") as f:
+    with open(os.path.join(output_dir, "reports", "summary_metrics.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
 
     # =========================================================================
@@ -176,7 +176,7 @@ def main():
     print(report)
 
     # Save validation report
-    with open(os.path.join(output_dir, "reports", "validation_report.txt"), "w") as f:
+    with open(os.path.join(output_dir, "reports", "validation_report.txt"), "w", encoding="utf-8") as f:
         f.write(report)
 
     # =========================================================================

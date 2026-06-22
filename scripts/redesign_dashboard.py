@@ -28,10 +28,20 @@ class _NumpySafe(json.JSONEncoder):
         return super().default(obj)
 
 
+def serialize_js_payload(data: dict) -> str:
+    """Serialize JSON safely for direct embedding in a script tag."""
+    return (
+        json.dumps(data, separators=(",", ":"), cls=_NumpySafe)
+        .replace("</", "<\\/")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 def extract_data(html: str) -> dict:
     m = re.search(r"const D = (\{.*?\});", html, re.S)
     if not m:
-        raise SystemExit("Could not locate embedded data object in dashboard HTML.")
+        raise ValueError("Could not locate embedded data object in dashboard HTML.")
     return json.loads(m.group(1))
 
 
@@ -42,7 +52,7 @@ def render(data: dict) -> str:
     (kpis, monthly_trend, segment_leakage_trend, risk_drivers,
     tier_breakdown, segment_summary, accounts, filters, meta).
     """
-    payload = json.dumps(data, separators=(",", ":"), cls=_NumpySafe)
+    payload = serialize_js_payload(data)
     return TEMPLATE.replace("__DATA__", payload)
 
 
@@ -651,7 +661,7 @@ function tierChart() {
     });
     document.getElementById('tierStat').textContent = f$(total) + ' at risk';
     document.getElementById('tierLegend').innerHTML = t.map((x,i)=>
-        `<span><i style="background:${C.tierRamp[i]}"></i>${x.tier} · ${pct(x.total_risk/total*100)}</span>`).join('');
+        `<span><i style="background:${C.tierRamp[i]}"></i>${esc(x.tier)} · ${pct(x.total_risk/total*100)}</span>`).join('');
 }
 
 function segBarChart() {
@@ -696,7 +706,7 @@ function heatmap() {
     let html = '<colgroup><col class="segcol">' + cols.map(()=>'<col>').join('') + '</colgroup>'
              + '<thead><tr><th>Segment</th>' + cols.map(c=>`<th>${c[1]}</th>`).join('') + '</tr></thead><tbody>';
     rows.forEach(r => {
-        html += `<tr><td class="seg">${r.segment}</td>` + cols.map(([k]) => {
+        html += `<tr><td class="seg">${esc(r.segment)}</td>` + cols.map(([k]) => {
             const v = r[k], t = v / max;
             const bg = alpha(C.accent, 0.06 + t * 0.84);
             const fg = t > 0.5 ? (dark ? '#0b0d12' : '#ffffff') : cssVar('--text');
@@ -735,11 +745,12 @@ const arrow = up => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 /* ── table + filters ────────────────────────── */
 let sortCol = 'score', sortDir = -1;
 const tierClass = t => t.toLowerCase();
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function populateFilters() {
     const fill = (id, arr, lbl) => {
         const el = document.getElementById(id);
-        el.innerHTML = `<option value="">All ${lbl}</option>` + arr.map(v=>`<option>${v}</option>`).join('');
+        el.replaceChildren(new Option(`All ${lbl}`, ''), ...arr.map(v => new Option(String(v), String(v))));
     };
     fill('fSeg', D.filters.segments, 'segments');
     fill('fReg', D.filters.regions, 'regions');
@@ -760,14 +771,14 @@ function renderTable() {
     });
     document.getElementById('tbody').innerHTML = rows.map(a=>`
         <tr>
-            <td class="id">${a.id}</td>
-            <td class="co">${a.segment}</td>
-            <td>${a.region}</td>
+            <td class="id">${esc(a.id)}</td>
+            <td class="co">${esc(a.segment)}</td>
+            <td>${esc(a.region)}</td>
             <td class="num">${f$(a.acv)}</td>
             <td class="num"><div class="scorecell">
                 <span class="scorebar"><i style="width:${Math.min(a.score,100)}%;background:${scoreColor(a.score)}"></i></span>
                 <span class="scoreval">${a.score.toFixed(0)}</span></div></td>
-            <td><span class="badge ${tierClass(a.tier)}">${a.tier}</span></td>
+            <td><span class="badge ${tierClass(a.tier)}">${esc(a.tier)}</span></td>
             <td class="num" style="color:var(--risk)">${f$(a.at_risk)}</td>
             <td class="num dim">${a.churn.toFixed(0)}</td>
             <td class="num dim">${a.payment.toFixed(0)}</td>
@@ -828,7 +839,10 @@ document.getElementById('themeToggle').addEventListener('click', ()=>{
 
 def main() -> None:
     html = DASH.read_text(encoding="utf-8")
-    data = extract_data(html)
+    try:
+        data = extract_data(html)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     out = render(data)
     DASH.write_text(out, encoding="utf-8")
     print(f"Wrote redesigned dashboard → {DASH.relative_to(ROOT)} ({len(out):,} bytes)")

@@ -12,6 +12,7 @@ Uses embedded JSON data and the shared publication template.
 """
 
 import json
+import html as html_lib
 import pathlib
 from datetime import datetime
 
@@ -23,7 +24,27 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW  = ROOT / "data" / "raw"
 PROC = ROOT / "data" / "processed"
 OUT  = ROOT / "dashboard"
-OUT.mkdir(parents=True, exist_ok=True)
+
+
+def _safe_json_for_script(data):
+    """Serialize JSON safely for direct embedding in a script tag."""
+    return (
+        json.dumps(data, indent=None, cls=NpEncoder)
+        .replace("</", "<\\/")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+class NpEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, (np.integer,)):
+            return int(obj)
+        if isinstance(obj, (np.floating,)):
+            return float(obj)
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        return super().default(obj)
 
 
 def load_and_prepare():
@@ -199,19 +220,7 @@ def load_and_prepare():
 
 def build_html(data):
     """Generate self-contained HTML dashboard."""
-
-    # Convert numpy types to native Python for JSON serialization
-    class NpEncoder(json.JSONEncoder):
-        def default(self, obj):
-            if isinstance(obj, (np.integer,)):
-                return int(obj)
-            if isinstance(obj, (np.floating,)):
-                return float(obj)
-            if isinstance(obj, np.ndarray):
-                return obj.tolist()
-            return super().default(obj)
-
-    json_data = json.dumps(data, indent=None, cls=NpEncoder)
+    json_data = _safe_json_for_script(data)
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -565,17 +574,17 @@ tbody tr:hover {{ background: var(--bg-card-hover); }}
         <label>Segment</label>
         <select id="fSegment" onchange="applyFilters()">
             <option value="">All Segments</option>
-            {"".join(f'<option value="{s}">{s}</option>' for s in data["filters"]["segments"])}
+            {"".join(f'<option value="{html_lib.escape(str(s), quote=True)}">{html_lib.escape(str(s))}</option>' for s in data["filters"]["segments"])}
         </select>
         <label>Region</label>
         <select id="fRegion" onchange="applyFilters()">
             <option value="">All Regions</option>
-            {"".join(f'<option value="{r}">{r}</option>' for r in data["filters"]["regions"])}
+            {"".join(f'<option value="{html_lib.escape(str(r), quote=True)}">{html_lib.escape(str(r))}</option>' for r in data["filters"]["regions"])}
         </select>
         <label>Risk Tier</label>
         <select id="fTier" onchange="applyFilters()">
             <option value="">All Tiers</option>
-            {"".join(f'<option value="{t}">{t}</option>' for t in data["filters"]["tiers"])}
+            {"".join(f'<option value="{html_lib.escape(str(t), quote=True)}">{html_lib.escape(str(t))}</option>' for t in data["filters"]["tiers"])}
         </select>
         <button class="filter-reset" onclick="resetFilters()">Reset</button>
     </div>
@@ -699,6 +708,12 @@ function fmt$(v) {{
 
 function fmtN(v) {{
     return v.toLocaleString();
+}}
+
+function escapeHtml(v) {{
+    return String(v ?? '').replace(/[&<>"']/g, c => ({{
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }}[c]));
 }}
 
 const tierClass = t => 'badge-' + t.toLowerCase();
@@ -1015,9 +1030,9 @@ function renderTable(filtered) {{
     const tbody = document.getElementById('tableBody');
     tbody.innerHTML = sorted.map(a => `
         <tr>
-            <td><strong>${{a.id}}</strong></td>
-            <td>${{a.segment}}</td>
-            <td>${{a.region}}</td>
+            <td><strong>${{escapeHtml(a.id)}}</strong></td>
+            <td>${{escapeHtml(a.segment)}}</td>
+            <td>${{escapeHtml(a.region)}}</td>
             <td>${{fmt$(a.acv)}}</td>
             <td>
                 <span class="risk-bar" style="width:${{Math.min(a.score, 100) * 0.6}}px;background:${{
@@ -1025,7 +1040,7 @@ function renderTable(filtered) {{
                 }}"></span>
                 ${{a.score}}
             </td>
-            <td><span class="badge ${{tierClass(a.tier)}}">${{a.tier}}</span></td>
+            <td><span class="badge ${{tierClass(a.tier)}}">${{escapeHtml(a.tier)}}</span></td>
             <td>${{fmt$(a.at_risk)}}</td>
             <td>${{a.churn}}</td>
             <td>${{a.deterioration}}</td>
@@ -1131,9 +1146,9 @@ def main():
     print("2. Building HTML dashboard...")
     html = _render_publication_dashboard(data)
 
+    OUT.mkdir(parents=True, exist_ok=True)
     out_path = OUT / "executive_dashboard.html"
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(html)
+    out_path.write_text(html, encoding="utf-8")
 
     size_kb = out_path.stat().st_size / 1024
     print(f"\n3. Dashboard saved: {out_path}")

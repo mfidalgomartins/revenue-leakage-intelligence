@@ -1,9 +1,13 @@
 import pandas as pd
+import pytest
 
 from src.leakage_analyzer import (
+    analyze_concentration,
     analyze_discounts,
     analyze_payments,
     build_leakage_scorecard,
+    compute_summary_metrics,
+    detect_deterioration,
     detect_silent_churn,
 )
 
@@ -35,6 +39,48 @@ def test_detect_silent_churn_missing_columns_raises():
         assert "engagement_score" in str(exc)
     else:
         raise AssertionError("Era esperado ValueError para coluna em falta.")
+
+
+def test_detect_silent_churn_flags_declining_low_engagement_only():
+    revenue = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C1", "C1", "C2", "C2", "C2", "C3", "C3", "C3"],
+            "month": [
+                "2025-01-01", "2025-02-01", "2025-03-01",
+                "2025-01-01", "2025-02-01", "2025-03-01",
+                "2025-01-01", "2025-02-01", "2025-03-01",
+            ],
+            "engagement_score": [35, 25, 15, 70, 72, 74, 25, 25, 25],
+            "mrr_billed": [1000, 1000, 1000, 800, 800, 800, 500, 500, 500],
+        }
+    )
+
+    result = detect_silent_churn(revenue, lookback=3, engagement_threshold=30)
+    risk = result.set_index("customer_id")["silent_churn_risk"]
+
+    assert bool(risk["C1"]) is True
+    assert bool(risk["C2"]) is False
+    assert bool(risk["C3"]) is False
+
+
+def test_detect_deterioration_flags_sustained_decline_and_skips_short_history():
+    rows = []
+    for month, value in enumerate([1000, 950, 900, 820, 760, 700], start=1):
+        rows.append({"customer_id": "C1", "month": f"2025-{month:02d}-01", "mrr_billed": value})
+        rows.append({"customer_id": "C2", "month": f"2025-{month:02d}-01", "mrr_billed": 1000})
+    rows.extend(
+        [
+            {"customer_id": "C3", "month": "2025-01-01", "mrr_billed": 1000},
+            {"customer_id": "C3", "month": "2025-02-01", "mrr_billed": 900},
+        ]
+    )
+
+    result = detect_deterioration(pd.DataFrame(rows), min_months=6)
+    flags = result.set_index("customer_id")["is_deteriorating"]
+
+    assert bool(flags["C1"]) is True
+    assert bool(flags["C2"]) is False
+    assert "C3" not in flags
 
 
 def test_analyze_discounts_rep_impact_matches_direct_calculation():
@@ -81,3 +127,63 @@ def test_build_leakage_scorecard_composite_formula():
     expected = round(20 * 0.30 + 40 * 0.25 + 30 * 0.20 + 50 * 0.25, 1)
     assert scorecard.iloc[0]["composite_risk_score"] == expected
 
+
+def test_analyze_concentration_handles_zero_revenue_without_nan_shares():
+    revenue = _sample_revenue()
+    revenue["mrr_billed"] = 0
+
+    concentration = analyze_concentration(revenue)
+
+    assert concentration["top_10pct_revenue_share"] == 0
+    assert all(value == 0 for value in concentration["segment_shares"].values())
+    assert all(value == 0 for value in concentration["industry_shares"].values())
+
+
+def test_compute_summary_metrics_handles_no_discounts():
+    revenue = _sample_revenue()
+    revenue["discount_pct"] = 0
+    scorecard = pd.DataFrame(
+        {
+            "annual_contract_value": [1000],
+            "revenue_at_risk": [100],
+            "risk_tier": ["Low"],
+        }
+    )
+    concentration = {"top_10pct_revenue_share": 50, "hhi": 1000}
+
+    summary = compute_summary_metrics(scorecard, revenue, concentration)
+
+    assert summary["avg_discount_when_applied"] == 0
+
+
+def test_detect_silent_churn_rejects_invalid_threshold():
+    with pytest.raises(ValueError, match="engagement_threshold"):
+        detect_silent_churn(_sample_revenue(), engagement_threshold=float("nan"))
+
+
+def test_detect_silent_churn_rejects_zero_threshold():
+    with pytest.raises(ValueError, match="engagement_threshold"):
+        detect_silent_churn(_sample_revenue(), engagement_threshold=0)
+
+
+def test_build_leakage_scorecard_requires_risk_inputs_by_default():
+    customers = pd.DataFrame(
+        {
+            "customer_id": ["C1"],
+            "company_name": ["Company 1"],
+            "segment": ["SMB"],
+            "region": ["Europe"],
+            "industry": ["Tech"],
+            "annual_contract_value": [12000],
+            "sales_rep": ["REP-001"],
+        }
+    )
+
+    with pytest.raises(ValueError, match="churn_df"):
+        build_leakage_scorecard(
+            pd.DataFrame({"customer_id": ["C1"]}),
+            pd.DataFrame({"customer_id": ["C1"]}),
+            pd.DataFrame({"customer_id": ["C1"]}),
+            pd.DataFrame({"customer_id": ["C1"]}),
+            customers,
+        )
