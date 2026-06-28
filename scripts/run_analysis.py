@@ -6,18 +6,21 @@ Business question:
   What is driving revenue leakage, where is revenue at risk,
   and which customers or segments should the business prioritize first?
 """
-import sys, os
+import os
+import sys
 from datetime import datetime
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from src.runtime import configure_runtime
+
 configure_runtime(project_root)
 
-import pandas as pd
-import numpy as np
 import matplotlib
+import numpy as np
+import pandas as pd
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
@@ -235,7 +238,7 @@ stages = ["Contracted\nRevenue", "After\nDiscounts", "After\nCollection\nFailure
 values = [total_contracted, total_billed, total_collected]
 colors = [COLORS[0], COLORS[3], COLORS[4]]
 bars = ax.bar(stages, values, color=colors, width=0.5, edgecolor="white", linewidth=2)
-for bar, val in zip(bars, values):
+for bar, val in zip(bars, values, strict=True):
     ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + total_contracted*0.01,
             f"${val/1e6:.1f}M", ha="center", fontweight="bold", fontsize=12)
 # Arrow annotations for losses

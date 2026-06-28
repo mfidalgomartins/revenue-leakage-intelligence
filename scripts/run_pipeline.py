@@ -2,31 +2,33 @@
 Revenue Leakage Intelligence System — Main Pipeline
 Orchestrates: data generation → profiling → analysis → visualization → dashboard → validation
 """
-import sys
-import os
 import json
+import os
+import sys
 
 # Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from src.runtime import configure_runtime
+
 configure_runtime(project_root)
 
+from src.build_executive_dashboard import main as build_executive_dashboard
 from src.data_generator import save_data
-from src.data_profiler import profile_dataframe, print_profile, check_suspicious_values
+from src.data_profiler import check_suspicious_values, print_profile, profile_dataframe
 from src.leakage_analyzer import (
-    detect_silent_churn,
-    detect_deterioration,
+    analyze_concentration,
     analyze_discounts,
     analyze_payments,
-    analyze_concentration,
     build_leakage_scorecard,
     compute_summary_metrics,
+    detect_deterioration,
+    detect_silent_churn,
 )
+from src.publication_outputs import build_report
+from src.validators import format_validation_report, run_all_validations
 from src.visualizations import generate_all_charts
-from src.build_executive_dashboard import main as build_executive_dashboard
-from src.validators import run_all_validations, format_validation_report
 
 
 def main():
@@ -180,6 +182,15 @@ def main():
         f.write(report)
 
     # =========================================================================
+    # STEP 7: Publication PDF
+    # =========================================================================
+    print("\n" + "=" * 70)
+    print("STEP 7: BUILDING PUBLICATION PDF")
+    print("=" * 70)
+    pdf_path = build_report()
+    print(f"  Publication report written to {pdf_path}")
+
+    # =========================================================================
     # SUMMARY
     # =========================================================================
     print("\n" + "=" * 70)
@@ -189,8 +200,10 @@ def main():
     print(f"  Data:       {data_dir}/raw/ (3 files)")
     print(f"  Processed:  {data_dir}/processed/ (5 files)")
     print(f"  Charts:     {charts_dir}/ (7 charts)")
+    print(f"  Graphs:     {output_dir}/graphs/ (publication graph pack)")
     print(f"  Dashboard:  {dashboard_path}")
-    print(f"  Reports:    {output_dir}/reports/ (3 files)")
+    print(f"  Reports:    {output_dir}/reports/ (validation, metrics, PDF)")
+    print(f"  PDF:        {pdf_path}")
     print("\nKey Findings:")
     print(f"  • ${summary['total_revenue_at_risk']:,.0f} revenue at risk ({summary['pct_revenue_at_risk']:.1f}% of ARR)")
     print(f"  • {summary['critical_risk_customers']} critical + {summary['high_risk_customers']} high risk customers")

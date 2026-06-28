@@ -52,3 +52,28 @@ def test_check_suspicious_values_flags_future_dates():
     issues = check_suspicious_values(df, "events")
 
     assert any("future dates" in issue for issue in issues)
+
+
+def test_print_profile_renders_numeric_and_categorical_sections(capsys):
+    df = pd.DataFrame(
+        {
+            "amount": [10, 0, -5, 20],          # exercises range/mean/negatives/zeros
+            "category": ["a", "a", "b", "c"],   # exercises the top-values branch
+        }
+    )
+
+    print_profile(profile_dataframe(df, "mixed"))
+    out = capsys.readouterr().out
+
+    assert "Range:" in out and "Mean:" in out
+    assert "Negatives:" in out and "Zeros:" in out
+    assert "Top:" in out
+
+
+def test_check_suspicious_values_flags_extreme_outliers():
+    # Many tight points keep std small so the lone spike clears the 5-sigma gate.
+    df = pd.DataFrame({"score": [10.0] * 50 + [10_000.0]})
+
+    issues = check_suspicious_values(df, "scores")
+
+    assert any("extreme outliers" in issue for issue in issues)

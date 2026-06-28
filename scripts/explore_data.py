@@ -2,14 +2,17 @@
 Formal Data Exploration Pass
 Rigorous /explore-data style profiling of all core project tables.
 """
-import sys, os, json
-from datetime import datetime
+import json
+import os
+import sys
 from collections import OrderedDict
+from datetime import datetime
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
 from src.runtime import configure_runtime
+
 configure_runtime(project_root)
 
 import pandas as pd

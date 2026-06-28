@@ -1,10 +1,32 @@
 import json
 
+import numpy as np
 import pandas as pd
 
 import src.build_executive_dashboard as dashboard
 from scripts.redesign_dashboard import serialize_js_payload
-from src.build_executive_dashboard import _safe_json_for_script
+from src.build_executive_dashboard import NpEncoder, _safe_json_for_script
+
+
+def test_np_encoder_serializes_numpy_scalars_and_arrays():
+    payload = {"i": np.int64(3), "f": np.float64(1.5), "a": np.array([1, 2])}
+
+    decoded = json.loads(json.dumps(payload, cls=NpEncoder))
+
+    assert decoded == {"i": 3, "f": 1.5, "a": [1, 2]}
+
+
+def test_main_writes_dashboard_via_publication_template(processed_dataset, tmp_path, monkeypatch):
+    out = tmp_path / "dashboard"
+    monkeypatch.setattr(dashboard, "RAW", processed_dataset.raw)
+    monkeypatch.setattr(dashboard, "PROC", processed_dataset.proc)
+    monkeypatch.setattr(dashboard, "OUT", out)
+
+    dashboard.main()
+
+    html = (out / "executive_dashboard.html").read_text(encoding="utf-8")
+    assert "Revenue Leakage Intelligence" in html
+    assert len(html) > 10_000
 
 
 def test_dashboard_payload_escapes_script_closing_tags():

@@ -11,13 +11,12 @@ Generates the tracked public HTML dashboard with:
 Uses embedded JSON data and the shared publication template.
 """
 
-import json
 import html as html_lib
+import json
 import pathlib
-from datetime import datetime
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 # ── Paths ────────────────────────────────────────────────────────────────
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -208,8 +207,10 @@ def load_and_prepare():
     }
 
     # ── Metadata ─────────────────────────────────────────────────────────
+    # "as_of" is derived from the data period (not the wall clock) so the
+    # dashboard is a byte-stable artifact of a fixed, deterministic dataset.
     data["meta"] = {
-        "generated_at":  datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "as_of":         monthly["month"].max().strftime("%Y-%m"),
         "period_start":  monthly["month"].min().strftime("%Y-%m"),
         "period_end":    monthly["month"].max().strftime("%Y-%m"),
         "total_months":  int(monthly["month"].nunique()),
@@ -562,7 +563,7 @@ tbody tr:hover {{ background: var(--bg-card-hover); }}
         </div>
         <div class="meta">
             <div>Period: {data['meta']['period_start']} to {data['meta']['period_end']} ({data['meta']['total_months']} months)</div>
-            <div>Generated: {data['meta']['generated_at']}</div>
+            <div>Data as of: {data['meta']['as_of']}</div>
         </div>
     </div>
 </div>

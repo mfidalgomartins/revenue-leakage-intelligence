@@ -3,8 +3,8 @@ Revenue Leakage Analyzer
 Core analysis engine: silent churn, deterioration, discount abuse, payment anomalies,
 concentration risk, and composite leakage scoring.
 """
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 
 def _require_columns(df, required_cols, context):

@@ -2,8 +2,9 @@
 Data Profiling Module
 Formal data profiling workflow: types, nulls, distributions, coverage, anomalies.
 """
-import pandas as pd
 from datetime import datetime
+
+import pandas as pd
 
 
 def profile_dataframe(df, name="dataset"):
@@ -54,7 +55,9 @@ def profile_dataframe(df, name="dataset"):
                 "max_date": str(df[col].max()),
                 "date_range_days": (df[col].max() - df[col].min()).days,
             })
-        elif df[col].dtype == "object":
+        elif df[col].dtype == "object" or pd.api.types.is_string_dtype(df[col]):
+            # Catch both legacy object columns and pandas >= 2.1 StringDtype,
+            # which otherwise skips categorical/text profiling entirely.
             vc = df[col].value_counts()
             text_values = df[col].dropna().astype("string")
             avg_length = text_values.str.len().mean()

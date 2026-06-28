@@ -12,17 +12,13 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from textwrap import shorten
 
 import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.lib.units import inch
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
-
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -226,6 +222,9 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     import seaborn as sns
 
     GRAPHS.mkdir(parents=True, exist_ok=True)
+    # Seed the global RNG so jittered plots (e.g. stripplot) render identically
+    # on every run, keeping the embedded charts and the PDF byte-stable.
+    np.random.seed(0)
     sns.set_theme(style="whitegrid", font_scale=1.05)
     palette = {
         "navy": "#141C2F",
@@ -259,7 +258,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     stages = ["Contracted", "Billed", "Collected"]
     values = [m.total_contracted, m.total_billed, m.total_collected]
     bars = ax.bar(stages, values, color=[palette["steel"], palette["steel"], palette["red"]], width=0.58)
-    for bar, val in zip(bars, values):
+    for bar, val in zip(bars, values, strict=True):
         ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + max(values) * 0.015, f"${val / 1e6:.1f}M",
                 ha="center", va="bottom", fontsize=10, fontweight="bold", color=palette["navy"])
     ax.annotate(f"${m.discount_leakage / 1e6:.1f}M discount leakage", xy=(0.5, (values[0] + values[1]) / 2),
@@ -481,7 +480,9 @@ class PdfReport:
     def __init__(self, path: Path, metrics: ReportMetrics) -> None:
         self.path = path
         self.metrics = metrics
-        self.c = canvas.Canvas(str(path), pagesize=A4)
+        # invariant=1 pins the document ID and creation date so the PDF is
+        # byte-stable: regenerating on unchanged data is a no-op on the tree.
+        self.c = canvas.Canvas(str(path), pagesize=A4, invariant=1)
         self.page = 0
         self.styles = getSampleStyleSheet()
 

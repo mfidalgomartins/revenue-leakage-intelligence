@@ -1,0 +1,18 @@
+# Ruff configuration for the Revenue Leakage Intelligence System.
+# Line length is intentionally relaxed: chart/table builders and the embedded
+# dashboard HTML contain long but readable literals that wrapping would harm.
+line-length = 120
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+ignore = [
+    "E501",  # long lines are allowed (see note above)
+    "E741",  # ambiguous names are not used; keep default short math symbols if any
+]
+
+[lint.per-file-ignores]
+# Runnable scripts must bootstrap sys.path and configure the runtime before
+# importing the `src` package, so their imports legitimately follow code.
+"scripts/*" = ["E402"]
+"tests/*" = ["B011"]

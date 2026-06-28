@@ -3,13 +3,15 @@ Visualization Module
 Professional charts for revenue leakage analysis.
 """
 import matplotlib
+
 matplotlib.use("Agg")
+import os
+
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-import seaborn as sns
 import numpy as np
 import pandas as pd
-import os
+import seaborn as sns
 
 # Style config
 sns.set_theme(style="whitegrid", font_scale=1.1)
@@ -85,7 +87,7 @@ def chart_leakage_waterfall(summary_metrics, output_dir):
                   color=bar_colors, width=0.6, edgecolor="white", linewidth=1.5)
 
     # Add value labels
-    for bar, val in zip(bars, values):
+    for bar, val in zip(bars, values, strict=True):
         height = bar.get_height()
         y = bar.get_y() + height / 2
         label = f"${abs(val)/1e6:.1f}M" if abs(val) >= 1e6 else f"${abs(val)/1e3:.0f}K"
@@ -133,7 +135,7 @@ def chart_discount_by_rep(rep_discounts, output_dir, top_n=15):
 
     # Highlight extreme discounters
     mean_impact = df["discount_revenue_impact"].mean()
-    for bar, val in zip(bars, df["discount_revenue_impact"]):
+    for bar, val in zip(bars, df["discount_revenue_impact"], strict=True):
         if val > mean_impact * 1.5:
             bar.set_color(COLORS["danger"])
 

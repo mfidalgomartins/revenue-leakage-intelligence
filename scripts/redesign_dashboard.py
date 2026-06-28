@@ -738,7 +738,7 @@ function fillKPIs() {
 
     const mt = D.meta;
     document.getElementById('period').textContent = mt.period_start + ' → ' + mt.period_end;
-    document.getElementById('footMeta').textContent = 'Generated ' + mt.generated_at + ' · ' + mt.total_months + ' months';
+    document.getElementById('footMeta').textContent = 'Data as of ' + mt.as_of + ' · ' + mt.total_months + ' months';
 }
 const arrow = up => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${up?'<path d="M12 19V5M5 12l7-7 7 7"/>':'<path d="M12 5v14M5 12l7 7 7-7"/>'}</svg>`;
 

@@ -14,16 +14,30 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r requirements.txt
-      - run: python -m pip_audit -r requirements.txt
-      - run: python -m pytest -q
-      - run: python -m compileall -q src scripts
-      - run: python scripts/run_pipeline.py
-      - run: test -s dashboard/executive_dashboard.html
+      - name: Lint (ruff)
+        run: python -m ruff check src scripts tests
+      - name: Dependency audit
+        run: python -m pip_audit -r requirements.txt
+      - name: Unit tests + coverage gate
+        run: python -m pytest
+      - name: Byte-compile sources
+        run: python -m compileall -q src scripts
+      - name: Build every artifact end-to-end
+        run: python scripts/run_pipeline.py
+      - name: Assert tracked artifacts were produced
+        run: |
+          test -s dashboard/executive_dashboard.html
+          test -s outputs/reports/revenue_leakage_intelligence_report.pdf
+          test -s docs/revenue_leakage_intelligence_report.pdf
