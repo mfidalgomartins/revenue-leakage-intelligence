@@ -80,15 +80,15 @@ TEMPLATE = r"""<!DOCTYPE html>
 
     --text:        #0b1320;
     --text-2:      #5b6573;
-    --text-3:      #8b93a1;
+    --text-3:      #677082;   /* WCAG AA (>=4.5:1) on surface and bg */
 
     --accent:      #4f46e5;
     --accent-soft: rgba(79,70,229,0.10);
     --accent-line: rgba(79,70,229,0.22);
 
-    --risk:        #d23f35;
-    --risk-soft:   rgba(210,63,53,0.10);
-    --pos:         #1f8a55;
+    --risk:        #c73127;   /* darkened from #d23f35: WCAG AA >=4.5:1 on bg/surface/risk-soft */
+    --risk-soft:   rgba(199,49,39,0.10);
+    --pos:         #18774a;   /* darkened from #1f8a55: WCAG AA >=4.5:1 on bg/surface */
 
     --ring:        rgba(79,70,229,0.30);
     --shadow:      0 1px 2px rgba(11,19,32,0.04), 0 8px 24px -12px rgba(11,19,32,0.10);
@@ -105,7 +105,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 
     --text:        #f3f5f8;
     --text-2:      #98a2b3;
-    --text-3:      #6b7280;
+    --text-3:      #7e8693;   /* WCAG AA (>=4.5:1) on surface and bg */
 
     --accent:      #837dff;
     --accent-soft: rgba(131,125,255,0.14);
@@ -131,6 +131,27 @@ body {
     font-feature-settings: "ss01", "cv01";
 }
 .tnum { font-variant-numeric: tabular-nums; }
+
+/* ── Accessibility ─────────────────────────── */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.skip-link {
+    position: absolute; left: 12px; top: -48px; z-index: 60;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 9px;
+    padding: 9px 14px; font-size: 13px; font-weight: 500;
+    transition: top .15s;
+}
+.skip-link:focus { top: 12px; }
+.sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+        transition-duration: .001ms !important; scroll-behavior: auto !important;
+    }
+}
 
 /* ── Top bar ───────────────────────────────── */
 .topbar {
@@ -285,7 +306,7 @@ body {
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 9px; padding: 8px 32px 8px 12px; cursor: pointer;
     transition: border-color .15s, box-shadow .15s; min-width: 150px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23677082' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 11px center;
 }
 .field select:hover { border-color: var(--border-strong); }
@@ -371,7 +392,9 @@ td.num.dim { color: var(--text-3); }
 </head>
 <body>
 
-<div class="topbar">
+<a class="skip-link" href="#main">Skip to dashboard content</a>
+
+<header class="topbar">
     <div class="topbar-inner">
         <div class="brand">
             <h1>Revenue Leakage Intelligence</h1>
@@ -385,12 +408,12 @@ td.num.dim { color: var(--text-3); }
             </button>
         </div>
     </div>
-</div>
+</header>
 
-<div class="container">
+<main class="container" id="main">
 
     <div class="lede">
-        <span class="mark"></span>
+        <span class="mark" aria-hidden="true"></span>
         <p id="lede"></p>
     </div>
 
@@ -438,7 +461,7 @@ td.num.dim { color: var(--text-3); }
                 <h3>Leakage by segment</h3>
                 <p>Monthly contracted-minus-collected gap, stacked by tier</p>
             </div>
-            <div class="chart-wrap" style="height:300px"><canvas id="cSeg"></canvas></div>
+            <div class="chart-wrap" style="height:300px"><canvas id="cSeg" role="img" aria-label="Stacked area chart: monthly contracted-minus-collected revenue gap, broken down by customer segment over the trailing 24 months."></canvas></div>
         </div>
         <div class="panel">
             <div class="panel-head row">
@@ -447,7 +470,7 @@ td.num.dim { color: var(--text-3); }
                     <p>The shaded band is revenue contracted but never collected</p>
                 </div>
             </div>
-            <div class="chart-wrap" style="height:300px"><canvas id="cRev"></canvas></div>
+            <div class="chart-wrap" style="height:300px"><canvas id="cRev" role="img" aria-label="Line chart: monthly contracted versus collected revenue, with the shaded band showing revenue contracted but never collected."></canvas></div>
             <div class="legend">
                 <span><i style="background:var(--text-3)"></i>Contracted</span>
                 <span><i style="background:var(--accent)"></i>Collected</span>
@@ -475,7 +498,7 @@ td.num.dim { color: var(--text-3); }
                 <div><h3>Revenue at risk by tier</h3><p>Share of at-risk dollars</p></div>
                 <span class="stat" id="tierStat"></span>
             </div>
-            <div class="chart-wrap" style="height:230px"><canvas id="cTier"></canvas></div>
+            <div class="chart-wrap" style="height:230px"><canvas id="cTier" role="img" aria-label="Doughnut chart: share of at-risk revenue by risk tier (Critical, High, Medium, Low)."></canvas></div>
             <div class="legend" id="tierLegend"></div>
         </div>
     </div>
@@ -486,7 +509,7 @@ td.num.dim { color: var(--text-3); }
                 <h3>Segment exposure</h3>
                 <p>Portfolio ARR against revenue at risk, by segment</p>
             </div>
-            <div class="chart-wrap" style="height:240px"><canvas id="cSegBar"></canvas></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="cSegBar" role="img" aria-label="Grouped bar chart: portfolio ARR against revenue at risk, by customer segment."></canvas></div>
             <div class="legend">
                 <span><i style="background:var(--accent)"></i>Portfolio ARR</span>
                 <span><i style="background:var(--risk)"></i>Revenue at risk</span>
@@ -497,7 +520,7 @@ td.num.dim { color: var(--text-3); }
                 <h3>Risk intensity vs scale</h3>
                 <p>Risk-weighted exposure per dollar of ARR — higher means leakier relative to size</p>
             </div>
-            <div class="chart-wrap" style="height:240px"><canvas id="cIntensity"></canvas></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="cIntensity" role="img" aria-label="Bar chart: risk-weighted exposure per dollar of ARR by segment; higher means leakier relative to size."></canvas></div>
         </div>
     </div>
 
@@ -507,38 +530,38 @@ td.num.dim { color: var(--text-3); }
         <span class="hint">act top-down by composite risk score</span>
     </div>
     <div class="toolbar">
-        <div class="field"><label>Segment</label><select id="fSeg"></select></div>
-        <div class="field"><label>Region</label><select id="fReg"></select></div>
-        <div class="field"><label>Risk tier</label><select id="fTier"></select></div>
+        <div class="field"><label for="fSeg">Segment</label><select id="fSeg"></select></div>
+        <div class="field"><label for="fReg">Region</label><select id="fReg"></select></div>
+        <div class="field"><label for="fTier">Risk tier</label><select id="fTier"></select></div>
         <button class="reset" id="reset" type="button">Clear</button>
         <span class="spacer"></span>
-        <span class="result" id="result"></span>
+        <span class="result" id="result" role="status" aria-live="polite"></span>
     </div>
     <div class="table-wrap">
         <div class="table-scroll">
             <table class="accts">
                 <thead><tr>
-                    <th data-col="id">Account<span class="arr">▼</span></th>
-                    <th data-col="segment">Segment<span class="arr">▼</span></th>
-                    <th data-col="region">Region<span class="arr">▼</span></th>
-                    <th data-col="acv" data-type="num" class="num">ACV<span class="arr">▼</span></th>
-                    <th data-col="score" data-type="num" class="num">Risk score<span class="arr">▼</span></th>
-                    <th data-col="tier">Tier<span class="arr">▼</span></th>
-                    <th data-col="at_risk" data-type="num" class="num">At risk<span class="arr">▼</span></th>
-                    <th data-col="churn" data-type="num" class="num">Churn<span class="arr">▼</span></th>
-                    <th data-col="payment" data-type="num" class="num">Payment<span class="arr">▼</span></th>
-                    <th data-col="collection" data-type="num" class="num">Coll.<span class="arr">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="id">Account<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="segment">Segment<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="region">Region<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="acv" data-type="num" class="num">ACV<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="score" data-type="num" class="num">Risk score<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="tier">Tier<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="at_risk" data-type="num" class="num">At risk<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="churn" data-type="num" class="num">Churn<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="payment" data-type="num" class="num">Payment<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="collection" data-type="num" class="num">Coll.<span class="arr" aria-hidden="true">▼</span></th>
                 </tr></thead>
                 <tbody id="tbody"></tbody>
             </table>
         </div>
     </div>
 
-    <div class="foot">
+    <footer class="foot">
         <span>Revenue Leakage Intelligence — composite risk model across churn, deterioration, discount, payment &amp; engagement signals.</span>
         <span class="mono" id="footMeta"></span>
-    </div>
-</div>
+    </footer>
+</main>
 
 <script>
 const D = __DATA__;
@@ -580,10 +603,40 @@ const alpha = (hex, a) => {
     const n = parseInt(h.length === 3 ? h.split('').map(c=>c+c).join('') : h, 16);
     return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
 };
+const hexToRgb = hex => {
+    const h = hex.replace('#','');
+    const n = parseInt(h.length === 3 ? h.split('').map(c=>c+c).join('') : h, 16);
+    return [(n>>16)&255, (n>>8)&255, n&255];
+};
+const relLuminance = ([r,g,b]) => {
+    const f = c => { c/=255; return c<=0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); };
+    const [R,G,B] = [f(r),f(g),f(b)];
+    return 0.2126*R + 0.7152*G + 0.0722*B;
+};
+const contrastRatio = (hex1, hex2) => {
+    const L1 = relLuminance(hexToRgb(hex1)), L2 = relLuminance(hexToRgb(hex2));
+    const [a,b] = [Math.max(L1,L2), Math.min(L1,L2)];
+    return (a+0.05)/(b+0.05);
+};
+const blendOver = (fgHex, a, bgHex) => {
+    const [fr,fgc,fb] = hexToRgb(fgHex), [br,bgc,bb] = hexToRgb(bgHex);
+    const mix = (f,b) => Math.round(f*a + b*(1-a));
+    return `#${[mix(fr,br),mix(fgc,bgc),mix(fb,bb)].map(x=>x.toString(16).padStart(2,'0')).join('')}`;
+};
+// Picks the text color (light or dark) that gives the higher, WCAG-safer
+// contrast against a semi-transparent fill actually blended over its panel —
+// a fixed light/dark threshold breaks whenever the accent hue or its alpha
+// ramp changes, so we measure the real contrast instead of guessing it.
+const bestTextOn = (fillHex, a, surfaceHex, lightText, darkText) => {
+    const blended = blendOver(fillHex, a, surfaceHex);
+    return contrastRatio(lightText, blended) >= contrastRatio(darkText, blended) ? lightText : darkText;
+};
 
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function chartBase() {
     return {
         responsive: true, maintainAspectRatio: false,
+        animation: REDUCED_MOTION ? false : undefined,
         interaction: { mode: 'index', intersect: false },
         plugins: {
             legend: { display: false },
@@ -655,6 +708,7 @@ function tierChart() {
             backgroundColor: t.map((_,i)=>C.tierRamp[i]), borderColor: cssVar('--surface'),
             borderWidth: 3, hoverOffset: 6 }] },
         options: { responsive: true, maintainAspectRatio: false, cutout: '68%',
+            animation: REDUCED_MOTION ? false : undefined,
             plugins: { legend: { display: false }, tooltip: { ...chartBase().plugins.tooltip,
                 callbacks: { label: c => { const x=t[c.dataIndex];
                     return `  ${f$full(x.total_risk)} · ${x.count} acct${x.count>1?'s':''} · ${pct(x.total_risk/total*100)}`; } } } } }
@@ -703,13 +757,23 @@ function heatmap() {
     const rows = D.risk_drivers;
     let max = 0; rows.forEach(r => cols.forEach(([k]) => max = Math.max(max, r[k])));
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const surface = cssVar('--surface');
+    const lightText = dark ? '#f3f5f8' : '#ffffff';
+    const darkText = dark ? '#080a0e' : '#0b1320';
+    // Five fixed alpha stops rather than a continuous blend: a continuous
+    // ramp crosses an alpha band (~0.76-0.84) where neither light nor dark
+    // text clears WCAG AA against this accent hue in either theme. These
+    // stops are pre-verified to give >=4.5:1 contrast with real margin, and
+    // as a bonus a quantized heatmap scans more clearly than a gradient.
+    const ALPHA_STOPS = [0.10, 0.30, 0.50, 0.68, 0.90];
+    const stopFor = t => ALPHA_STOPS[Math.min(ALPHA_STOPS.length - 1, Math.floor(t * ALPHA_STOPS.length))];
     let html = '<colgroup><col class="segcol">' + cols.map(()=>'<col>').join('') + '</colgroup>'
              + '<thead><tr><th>Segment</th>' + cols.map(c=>`<th>${c[1]}</th>`).join('') + '</tr></thead><tbody>';
     rows.forEach(r => {
         html += `<tr><td class="seg">${esc(r.segment)}</td>` + cols.map(([k]) => {
-            const v = r[k], t = v / max;
-            const bg = alpha(C.accent, 0.06 + t * 0.84);
-            const fg = t > 0.5 ? (dark ? '#0b0d12' : '#ffffff') : cssVar('--text');
+            const v = r[k], t = v / max, a = stopFor(t);
+            const bg = alpha(C.accent, a);
+            const fg = bestTextOn(C.accent, a, surface, lightText, darkText);
             return `<td class="cell" style="background:${bg};color:${fg}">${v.toFixed(0)}</td>`;
         }).join('') + '</tr>';
     });
@@ -792,15 +856,20 @@ function renderTable() {
     document.querySelectorAll('thead th').forEach(th=>{
         const on = th.dataset.col === sortCol;
         th.classList.toggle('sorted', on);
+        th.setAttribute('aria-sort', on ? (sortDir===1?'ascending':'descending') : 'none');
         const a = th.querySelector('.arr'); if (a) a.textContent = on ? (sortDir===1?'▲':'▼') : '▼';
     });
 }
 
+function sortBy(th){
+    const c = th.dataset.col; if (!c) return;
+    if (sortCol===c) sortDir*=-1; else { sortCol=c; sortDir = th.dataset.type==='num' ? -1 : 1; }
+    renderTable();
+}
 document.querySelectorAll('thead th').forEach(th=>{
-    th.addEventListener('click', ()=>{
-        const c = th.dataset.col; if (!c) return;
-        if (sortCol===c) sortDir*=-1; else { sortCol=c; sortDir = th.dataset.type==='num' ? -1 : 1; }
-        renderTable();
+    th.addEventListener('click', ()=>sortBy(th));
+    th.addEventListener('keydown', e=>{
+        if (e.key==='Enter' || e.key===' ') { e.preventDefault(); sortBy(th); }
     });
 });
 ['fSeg','fReg','fTier'].forEach(id=>document.getElementById(id).addEventListener('change', renderTable));

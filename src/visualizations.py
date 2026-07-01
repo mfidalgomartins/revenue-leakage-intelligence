@@ -34,6 +34,31 @@ def save_chart(fig, path, dpi=150):
     print(f"  Chart saved: {path}")
 
 
+def _relative_luminance(hex_color):
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+    def f(c):
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+
+
+def _contrast_ratio(hex_a, hex_b):
+    la, lb = _relative_luminance(hex_a), _relative_luminance(hex_b)
+    lighter, darker = max(la, lb), min(la, lb)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _label_color_for(hex_color, light="#FFFFFF", dark="#141C2F"):
+    """Pick the label text color with the higher contrast against a fill.
+
+    ``warning`` (#E67E22) and ``success`` (#27AE60) are too light for white
+    text (WCAG contrast ~2.9:1), so a fixed white label fails on those bars.
+    """
+    return light if _contrast_ratio(light, hex_color) >= _contrast_ratio(dark, hex_color) else dark
+
+
 def chart_revenue_trend(revenue_df, output_dir):
     """Monthly revenue trend: billed vs collected with gap."""
     df = revenue_df.copy()
@@ -87,12 +112,12 @@ def chart_leakage_waterfall(summary_metrics, output_dir):
                   color=bar_colors, width=0.6, edgecolor="white", linewidth=1.5)
 
     # Add value labels
-    for bar, val in zip(bars, values, strict=True):
+    for bar, val, fill in zip(bars, values, bar_colors, strict=True):
         height = bar.get_height()
         y = bar.get_y() + height / 2
         label = f"${abs(val)/1e6:.1f}M" if abs(val) >= 1e6 else f"${abs(val)/1e3:.0f}K"
         ax.text(bar.get_x() + bar.get_width() / 2, y, label,
-                ha="center", va="center", fontweight="bold", color="white", fontsize=11)
+                ha="center", va="center", fontweight="bold", color=_label_color_for(fill), fontsize=11)
 
     ax.set_title(f"Revenue Leakage Waterfall: ${at_risk/1e6:.1f}M at Risk ({summary_metrics['pct_revenue_at_risk']:.1f}% of ARR)",
                  fontsize=14, fontweight="bold", pad=15)

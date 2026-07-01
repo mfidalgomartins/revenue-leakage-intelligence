@@ -22,15 +22,15 @@
 
     --text:        #0b1320;
     --text-2:      #5b6573;
-    --text-3:      #8b93a1;
+    --text-3:      #677082;   /* WCAG AA (>=4.5:1) on surface and bg */
 
     --accent:      #4f46e5;
     --accent-soft: rgba(79,70,229,0.10);
     --accent-line: rgba(79,70,229,0.22);
 
-    --risk:        #d23f35;
-    --risk-soft:   rgba(210,63,53,0.10);
-    --pos:         #1f8a55;
+    --risk:        #c73127;   /* darkened from #d23f35: WCAG AA >=4.5:1 on bg/surface/risk-soft */
+    --risk-soft:   rgba(199,49,39,0.10);
+    --pos:         #18774a;   /* darkened from #1f8a55: WCAG AA >=4.5:1 on bg/surface */
 
     --ring:        rgba(79,70,229,0.30);
     --shadow:      0 1px 2px rgba(11,19,32,0.04), 0 8px 24px -12px rgba(11,19,32,0.10);
@@ -47,7 +47,7 @@
 
     --text:        #f3f5f8;
     --text-2:      #98a2b3;
-    --text-3:      #6b7280;
+    --text-3:      #7e8693;   /* WCAG AA (>=4.5:1) on surface and bg */
 
     --accent:      #837dff;
     --accent-soft: rgba(131,125,255,0.14);
@@ -73,6 +73,27 @@ body {
     font-feature-settings: "ss01", "cv01";
 }
 .tnum { font-variant-numeric: tabular-nums; }
+
+/* ── Accessibility ─────────────────────────── */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.skip-link {
+    position: absolute; left: 12px; top: -48px; z-index: 60;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 9px;
+    padding: 9px 14px; font-size: 13px; font-weight: 500;
+    transition: top .15s;
+}
+.skip-link:focus { top: 12px; }
+.sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+        transition-duration: .001ms !important; scroll-behavior: auto !important;
+    }
+}
 
 /* ── Top bar ───────────────────────────────── */
 .topbar {
@@ -227,7 +248,7 @@ body {
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 9px; padding: 8px 32px 8px 12px; cursor: pointer;
     transition: border-color .15s, box-shadow .15s; min-width: 150px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23677082' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 11px center;
 }
 .field select:hover { border-color: var(--border-strong); }
@@ -313,7 +334,9 @@ td.num.dim { color: var(--text-3); }
 </head>
 <body>
 
-<div class="topbar">
+<a class="skip-link" href="#main">Skip to dashboard content</a>
+
+<header class="topbar">
     <div class="topbar-inner">
         <div class="brand">
             <h1>Revenue Leakage Intelligence</h1>
@@ -327,12 +350,12 @@ td.num.dim { color: var(--text-3); }
             </button>
         </div>
     </div>
-</div>
+</header>
 
-<div class="container">
+<main class="container" id="main">
 
     <div class="lede">
-        <span class="mark"></span>
+        <span class="mark" aria-hidden="true"></span>
         <p id="lede"></p>
     </div>
 
@@ -380,7 +403,7 @@ td.num.dim { color: var(--text-3); }
                 <h3>Leakage by segment</h3>
                 <p>Monthly contracted-minus-collected gap, stacked by tier</p>
             </div>
-            <div class="chart-wrap" style="height:300px"><canvas id="cSeg"></canvas></div>
+            <div class="chart-wrap" style="height:300px"><canvas id="cSeg" role="img" aria-label="Stacked area chart: monthly contracted-minus-collected revenue gap, broken down by customer segment over the trailing 24 months."></canvas></div>
         </div>
         <div class="panel">
             <div class="panel-head row">
@@ -389,7 +412,7 @@ td.num.dim { color: var(--text-3); }
                     <p>The shaded band is revenue contracted but never collected</p>
                 </div>
             </div>
-            <div class="chart-wrap" style="height:300px"><canvas id="cRev"></canvas></div>
+            <div class="chart-wrap" style="height:300px"><canvas id="cRev" role="img" aria-label="Line chart: monthly contracted versus collected revenue, with the shaded band showing revenue contracted but never collected."></canvas></div>
             <div class="legend">
                 <span><i style="background:var(--text-3)"></i>Contracted</span>
                 <span><i style="background:var(--accent)"></i>Collected</span>
@@ -417,7 +440,7 @@ td.num.dim { color: var(--text-3); }
                 <div><h3>Revenue at risk by tier</h3><p>Share of at-risk dollars</p></div>
                 <span class="stat" id="tierStat"></span>
             </div>
-            <div class="chart-wrap" style="height:230px"><canvas id="cTier"></canvas></div>
+            <div class="chart-wrap" style="height:230px"><canvas id="cTier" role="img" aria-label="Doughnut chart: share of at-risk revenue by risk tier (Critical, High, Medium, Low)."></canvas></div>
             <div class="legend" id="tierLegend"></div>
         </div>
     </div>
@@ -428,7 +451,7 @@ td.num.dim { color: var(--text-3); }
                 <h3>Segment exposure</h3>
                 <p>Portfolio ARR against revenue at risk, by segment</p>
             </div>
-            <div class="chart-wrap" style="height:240px"><canvas id="cSegBar"></canvas></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="cSegBar" role="img" aria-label="Grouped bar chart: portfolio ARR against revenue at risk, by customer segment."></canvas></div>
             <div class="legend">
                 <span><i style="background:var(--accent)"></i>Portfolio ARR</span>
                 <span><i style="background:var(--risk)"></i>Revenue at risk</span>
@@ -439,7 +462,7 @@ td.num.dim { color: var(--text-3); }
                 <h3>Risk intensity vs scale</h3>
                 <p>Risk-weighted exposure per dollar of ARR — higher means leakier relative to size</p>
             </div>
-            <div class="chart-wrap" style="height:240px"><canvas id="cIntensity"></canvas></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="cIntensity" role="img" aria-label="Bar chart: risk-weighted exposure per dollar of ARR by segment; higher means leakier relative to size."></canvas></div>
         </div>
     </div>
 
@@ -449,38 +472,38 @@ td.num.dim { color: var(--text-3); }
         <span class="hint">act top-down by composite risk score</span>
     </div>
     <div class="toolbar">
-        <div class="field"><label>Segment</label><select id="fSeg"></select></div>
-        <div class="field"><label>Region</label><select id="fReg"></select></div>
-        <div class="field"><label>Risk tier</label><select id="fTier"></select></div>
+        <div class="field"><label for="fSeg">Segment</label><select id="fSeg"></select></div>
+        <div class="field"><label for="fReg">Region</label><select id="fReg"></select></div>
+        <div class="field"><label for="fTier">Risk tier</label><select id="fTier"></select></div>
         <button class="reset" id="reset" type="button">Clear</button>
         <span class="spacer"></span>
-        <span class="result" id="result"></span>
+        <span class="result" id="result" role="status" aria-live="polite"></span>
     </div>
     <div class="table-wrap">
         <div class="table-scroll">
             <table class="accts">
                 <thead><tr>
-                    <th data-col="id">Account<span class="arr">▼</span></th>
-                    <th data-col="segment">Segment<span class="arr">▼</span></th>
-                    <th data-col="region">Region<span class="arr">▼</span></th>
-                    <th data-col="acv" data-type="num" class="num">ACV<span class="arr">▼</span></th>
-                    <th data-col="score" data-type="num" class="num">Risk score<span class="arr">▼</span></th>
-                    <th data-col="tier">Tier<span class="arr">▼</span></th>
-                    <th data-col="at_risk" data-type="num" class="num">At risk<span class="arr">▼</span></th>
-                    <th data-col="churn" data-type="num" class="num">Churn<span class="arr">▼</span></th>
-                    <th data-col="payment" data-type="num" class="num">Payment<span class="arr">▼</span></th>
-                    <th data-col="collection" data-type="num" class="num">Coll.<span class="arr">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="id">Account<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="segment">Segment<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="region">Region<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="acv" data-type="num" class="num">ACV<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="score" data-type="num" class="num">Risk score<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="tier">Tier<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="at_risk" data-type="num" class="num">At risk<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="churn" data-type="num" class="num">Churn<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="payment" data-type="num" class="num">Payment<span class="arr" aria-hidden="true">▼</span></th>
+                    <th scope="col" tabindex="0" aria-sort="none" data-col="collection" data-type="num" class="num">Coll.<span class="arr" aria-hidden="true">▼</span></th>
                 </tr></thead>
                 <tbody id="tbody"></tbody>
             </table>
         </div>
     </div>
 
-    <div class="foot">
+    <footer class="foot">
         <span>Revenue Leakage Intelligence — composite risk model across churn, deterioration, discount, payment &amp; engagement signals.</span>
         <span class="mono" id="footMeta"></span>
-    </div>
-</div>
+    </footer>
+</main>
 
 <script>
 const D = {"kpis":{"total_leakage":5853283.0,"leakage_rate":18.1,"leakage_trend":-1.9,"total_at_risk":4105363.0,"at_risk_pct":22.0,"high_risk_count":46,"avg_collection":86.0,"coll_trend":2.2,"total_customers":500,"total_arr":18629388},"monthly_trend":[{"month":"2024-01","contracted":1544952.0,"billed":1475811.0,"collected":1181270.0,"leakage":363682.0},{"month":"2024-02","contracted":1558873.0,"billed":1499145.0,"collected":1253104.0,"leakage":305769.0},{"month":"2024-03","contracted":1558347.0,"billed":1490129.0,"collected":1216299.0,"leakage":342048.0},{"month":"2024-04","contracted":1551294.0,"billed":1481317.0,"collected":1262289.0,"leakage":289005.0},{"month":"2024-05","contracted":1544978.0,"billed":1473251.0,"collected":1269014.0,"leakage":275964.0},{"month":"2024-06","contracted":1513342.0,"billed":1435556.0,"collected":1259872.0,"leakage":253471.0},{"month":"2024-07","contracted":1494045.0,"billed":1418786.0,"collected":1205876.0,"leakage":288169.0},{"month":"2024-08","contracted":1470527.0,"billed":1390759.0,"collected":1200767.0,"leakage":269760.0},{"month":"2024-09","contracted":1447102.0,"billed":1380340.0,"collected":1217344.0,"leakage":229758.0},{"month":"2024-10","contracted":1346094.0,"billed":1283919.0,"collected":1064250.0,"leakage":281844.0},{"month":"2024-11","contracted":1341040.0,"billed":1285890.0,"collected":1147265.0,"leakage":193775.0},{"month":"2024-12","contracted":1340226.0,"billed":1264354.0,"collected":1091444.0,"leakage":248782.0},{"month":"2025-01","contracted":1354318.0,"billed":1305176.0,"collected":1133576.0,"leakage":220743.0},{"month":"2025-02","contracted":1335212.0,"billed":1284192.0,"collected":1119495.0,"leakage":215716.0},{"month":"2025-03","contracted":1332872.0,"billed":1271402.0,"collected":1081545.0,"leakage":251327.0},{"month":"2025-04","contracted":1304860.0,"billed":1238547.0,"collected":1114937.0,"leakage":189923.0},{"month":"2025-05","contracted":1298957.0,"billed":1225807.0,"collected":1058724.0,"leakage":240233.0},{"month":"2025-06","contracted":1263494.0,"billed":1201019.0,"collected":1080333.0,"leakage":183161.0},{"month":"2025-07","contracted":1225507.0,"billed":1179371.0,"collected":1013580.0,"leakage":211928.0},{"month":"2025-08","contracted":1182749.0,"billed":1121937.0,"collected":973228.0,"leakage":209522.0},{"month":"2025-09","contracted":1137465.0,"billed":1084126.0,"collected":940084.0,"leakage":197381.0},{"month":"2025-10","contracted":1105238.0,"billed":1051788.0,"collected":905937.0,"leakage":199301.0},{"month":"2025-11","contracted":1085888.0,"billed":1028273.0,"collected":884542.0,"leakage":201346.0},{"month":"2025-12","contracted":1076403.0,"billed":1026405.0,"collected":885726.0,"leakage":190677.0}],"segment_leakage_trend":{"Enterprise":{"months":["2024-01","2024-02","2024-03","2024-04","2024-05","2024-06","2024-07","2024-08","2024-09","2024-10","2024-11","2024-12","2025-01","2025-02","2025-03","2025-04","2025-05","2025-06","2025-07","2025-08","2025-09","2025-10","2025-11","2025-12"],"gaps":[229476.0,176584.0,230862.0,165632.0,176323.0,160386.0,179491.0,137417.0,121724.0,194843.0,116562.0,161457.0,122711.0,127745.0,160043.0,106407.0,159017.0,103253.0,134660.0,131712.0,114103.0,118250.0,124783.0,114846.0]},"Mid-Market":{"months":["2024-01","2024-02","2024-03","2024-04","2024-05","2024-06","2024-07","2024-08","2024-09","2024-10","2024-11","2024-12","2025-01","2025-02","2025-03","2025-04","2025-05","2025-06","2025-07","2025-08","2025-09","2025-10","2025-11","2025-12"],"gaps":[101164.0,97338.0,80883.0,91071.0,67784.0,67288.0,78468.0,105559.0,83549.0,66066.0,52654.0,62170.0,72202.0,70247.0,70297.0,60771.0,56826.0,60882.0,50808.0,54816.0,64290.0,58201.0,56527.0,56816.0]},"SMB":{"months":["2024-01","2024-02","2024-03","2024-04","2024-05","2024-06","2024-07","2024-08","2024-09","2024-10","2024-11","2024-12","2025-01","2025-02","2025-03","2025-04","2025-05","2025-06","2025-07","2025-08","2025-09","2025-10","2025-11","2025-12"],"gaps":[33043.0,31847.0,30303.0,32302.0,31857.0,25797.0,30211.0,26784.0,24485.0,20934.0,24560.0,25154.0,25830.0,17725.0,20987.0,22745.0,24390.0,19026.0,26460.0,22994.0,18988.0,22850.0,20036.0,19015.0]}},"risk_drivers":[{"segment":"Enterprise","churn":13.3,"deterioration":22.2,"discount":12.9,"payment":41.5},{"segment":"Mid-Market","churn":13.2,"deterioration":19.6,"discount":15.0,"payment":37.3},{"segment":"SMB","churn":11.5,"deterioration":23.1,"discount":15.2,"payment":37.9}],"tier_breakdown":[{"tier":"Critical","count":2,"total_arr":9895,"total_risk":6218.0,"avg_score":63.2},{"tier":"High","count":44,"total_arr":2223043,"total_risk":1003550.0,"avg_score":45.3},{"tier":"Medium","count":192,"total_arr":6301507,"total_risk":1880313.0,"avg_score":28.8},{"tier":"Low","count":262,"total_arr":10094943,"total_risk":1215282.0,"avg_score":12.2}],"segment_summary":[{"segment":"Enterprise","count":87,"total_arr":11243327,"total_risk":2528795.0,"avg_score":22.5,"risk_intensity":1.02},{"segment":"Mid-Market","count":162,"total_arr":5395700,"total_risk":1143843.0,"avg_score":21.2,"risk_intensity":0.96},{"segment":"SMB","count":251,"total_arr":1990361,"total_risk":432725.0,"avg_score":21.7,"risk_intensity":0.99}],"accounts":[{"id":"CUST-0014","company":"Company_14","segment":"SMB","region":"North America","industry":"Financial Services","acv":4060,"score":64.9,"tier":"Critical","at_risk":2635,"churn":88.2,"deterioration":50.9,"discount":13.8,"payment":91.8,"engagement":15.6,"collection":74.1},{"id":"CUST-0305","company":"Company_305","segment":"SMB","region":"North America","industry":"Retail","acv":5835,"score":61.4,"tier":"Critical","at_risk":3583,"churn":87.3,"deterioration":55.4,"discount":20.0,"payment":69.6,"engagement":16.2,"collection":75.2},{"id":"CUST-0107","company":"Company_107","segment":"Mid-Market","region":"APAC","industry":"Healthcare","acv":24687,"score":58.2,"tier":"High","at_risk":14368,"churn":68.9,"deterioration":49.8,"discount":21.9,"payment":82.8,"engagement":9.7,"collection":63.6},{"id":"CUST-0136","company":"Company_136","segment":"Enterprise","region":"North America","industry":"Technology","acv":137449,"score":54.9,"tier":"High","at_risk":75460,"churn":48.8,"deterioration":55.9,"discount":6.2,"payment":100.0,"engagement":8.7,"collection":54.3},{"id":"CUST-0392","company":"Company_392","segment":"Enterprise","region":"APAC","industry":"Retail","acv":128621,"score":53.0,"tier":"High","at_risk":68169,"churn":62.5,"deterioration":54.1,"discount":8.1,"payment":76.6,"engagement":15.0,"collection":76.7},{"id":"CUST-0439","company":"Company_439","segment":"SMB","region":"North America","industry":"Financial Services","acv":6989,"score":52.0,"tier":"High","at_risk":3634,"churn":63.5,"deterioration":46.8,"discount":19.4,"payment":69.6,"engagement":9.7,"collection":80.2},{"id":"CUST-0122","company":"Company_122","segment":"SMB","region":"North America","industry":"Technology","acv":7641,"score":51.5,"tier":"High","at_risk":3935,"churn":69.8,"deterioration":51.9,"discount":9.4,"payment":62.8,"engagement":15.1,"collection":78.6},{"id":"CUST-0491","company":"Company_491","segment":"SMB","region":"APAC","industry":"Financial Services","acv":8136,"score":51.2,"tier":"High","at_risk":4166,"churn":61.1,"deterioration":55.6,"discount":16.9,"payment":62.4,"engagement":12.0,"collection":78.8},{"id":"CUST-0244","company":"Company_244","segment":"SMB","region":"North America","industry":"Manufacturing","acv":3982,"score":51.1,"tier":"High","at_risk":2035,"churn":85.2,"deterioration":51.8,"discount":13.1,"payment":40.0,"engagement":14.4,"collection":90.0},{"id":"CUST-0224","company":"Company_224","segment":"SMB","region":"LATAM","industry":"Education","acv":11564,"score":48.4,"tier":"High","at_risk":5597,"churn":55.2,"deterioration":52.7,"discount":11.9,"payment":65.2,"engagement":9.0,"collection":82.4},{"id":"CUST-0080","company":"Company_80","segment":"SMB","region":"North America","industry":"Media","acv":12608,"score":48.3,"tier":"High","at_risk":6090,"churn":84.9,"deterioration":9.6,"discount":23.8,"payment":62.6,"engagement":52.8,"collection":78.7},{"id":"CUST-0458","company":"Company_458","segment":"Mid-Market","region":"Europe","industry":"Manufacturing","acv":47605,"score":48.2,"tier":"High","at_risk":22946,"churn":50.0,"deterioration":55.5,"discount":23.9,"payment":58.0,"engagement":0.0,"collection":76.0},{"id":"CUST-0172","company":"Company_172","segment":"SMB","region":"APAC","industry":"Education","acv":6235,"score":46.8,"tier":"High","at_risk":2918,"churn":51.6,"deterioration":54.4,"discount":6.9,"payment":65.2,"engagement":10.5,"collection":82.4},{"id":"CUST-0445","company":"Company_445","segment":"Mid-Market","region":"APAC","industry":"Healthcare","acv":42143,"score":46.6,"tier":"High","at_risk":19639,"churn":60.1,"deterioration":50.5,"discount":11.2,"payment":55.0,"engagement":17.6,"collection":77.5},{"id":"CUST-0387","company":"Company_387","segment":"SMB","region":"Europe","industry":"Retail","acv":8078,"score":46.6,"tier":"High","at_risk":3764,"churn":55.5,"deterioration":52.5,"discount":22.5,"payment":49.2,"engagement":17.7,"collection":85.4},{"id":"CUST-0213","company":"Company_213","segment":"Mid-Market","region":"North America","industry":"Manufacturing","acv":36447,"score":46.2,"tier":"High","at_risk":16839,"churn":27.7,"deterioration":55.2,"discount":23.1,"payment":78.0,"engagement":13.4,"collection":71.0},{"id":"CUST-0455","company":"Company_455","segment":"Enterprise","region":"North America","industry":"Retail","acv":171500,"score":46.0,"tier":"High","at_risk":78890,"churn":63.2,"deterioration":47.4,"discount":12.5,"payment":50.6,"engagement":13.5,"collection":79.7},{"id":"CUST-0217","company":"Company_217","segment":"Enterprise","region":"LATAM","industry":"Retail","acv":161426,"score":45.8,"tier":"High","at_risk":73933,"churn":43.6,"deterioration":57.3,"discount":11.9,"payment":64.0,"engagement":19.3,"collection":78.0},{"id":"CUST-0273","company":"Company_273","segment":"Enterprise","region":"LATAM","industry":"Professional Services","acv":112525,"score":45.7,"tier":"High","at_risk":51424,"churn":60.6,"deterioration":55.1,"discount":15.0,"payment":42.8,"engagement":13.9,"collection":83.6},{"id":"CUST-0169","company":"Company_169","segment":"Mid-Market","region":"North America","industry":"Professional Services","acv":39168,"score":45.5,"tier":"High","at_risk":17821,"churn":72.8,"deterioration":48.0,"discount":19.4,"payment":31.2,"engagement":12.3,"collection":89.4},{"id":"CUST-0346","company":"Company_346","segment":"SMB","region":"Europe","industry":"Professional Services","acv":4495,"score":45.5,"tier":"High","at_risk":2045,"churn":30.4,"deterioration":47.8,"discount":22.2,"payment":80.0,"engagement":11.8,"collection":80.0},{"id":"CUST-0492","company":"Company_492","segment":"SMB","region":"North America","industry":"Manufacturing","acv":8611,"score":45.2,"tier":"High","at_risk":3892,"churn":35.2,"deterioration":49.2,"discount":26.2,"payment":68.6,"engagement":45.8,"collection":80.7},{"id":"CUST-0125","company":"Company_125","segment":"Enterprise","region":"APAC","industry":"Media","acv":115778,"score":45.0,"tier":"High","at_risk":52100,"churn":46.6,"deterioration":51.4,"discount":11.9,"payment":63.2,"engagement":15.1,"collection":83.4},{"id":"CUST-0112","company":"Company_112","segment":"Mid-Market","region":"APAC","industry":"Healthcare","acv":32765,"score":44.9,"tier":"High","at_risk":14711,"churn":56.4,"deterioration":54.4,"discount":6.9,"payment":52.0,"engagement":16.2,"collection":84.0},{"id":"CUST-0004","company":"Company_4","segment":"SMB","region":"Europe","industry":"Professional Services","acv":9182,"score":44.9,"tier":"High","at_risk":4123,"churn":76.4,"deterioration":61.5,"discount":30.0,"payment":2.6,"engagement":10.4,"collection":98.7},{"id":"CUST-0127","company":"Company_127","segment":"Mid-Market","region":"North America","industry":"Media","acv":17323,"score":43.8,"tier":"High","at_risk":7587,"churn":37.8,"deterioration":56.1,"discount":12.5,"payment":63.6,"engagement":17.5,"collection":83.2},{"id":"CUST-0087","company":"Company_87","segment":"SMB","region":"APAC","industry":"Media","acv":4689,"score":43.7,"tier":"High","at_risk":2049,"churn":40.4,"deterioration":49.6,"discount":11.9,"payment":67.2,"engagement":21.5,"collection":76.4},{"id":"CUST-0214","company":"Company_214","segment":"SMB","region":"North America","industry":"Media","acv":9156,"score":43.6,"tier":"High","at_risk":3992,"churn":0.0,"deterioration":63.3,"discount":13.8,"payment":100.0,"engagement":51.1,"collection":67.3},{"id":"CUST-0204","company":"Company_204","segment":"Enterprise","region":"North America","industry":"Media","acv":205815,"score":43.5,"tier":"High","at_risk":89530,"churn":24.4,"deterioration":51.4,"discount":10.6,"payment":85.0,"engagement":15.3,"collection":72.5},{"id":"CUST-0463","company":"Company_463","segment":"SMB","region":"Europe","industry":"Technology","acv":4495,"score":43.4,"tier":"High","at_risk":1951,"churn":45.4,"deterioration":50.0,"discount":13.1,"payment":58.6,"engagement":15.1,"collection":85.7},{"id":"CUST-0036","company":"Company_36","segment":"Mid-Market","region":"North America","industry":"Education","acv":25132,"score":43.2,"tier":"High","at_risk":10857,"churn":49.6,"deterioration":47.7,"discount":6.9,"payment":60.0,"engagement":15.4,"collection":80.0},{"id":"CUST-0313","company":"Company_313","segment":"Mid-Market","region":"North America","industry":"Media","acv":23730,"score":43.2,"tier":"High","at_risk":10251,"churn":47.8,"deterioration":49.9,"discount":17.5,"payment":51.6,"engagement":17.2,"collection":84.2},{"id":"CUST-0138","company":"Company_138","segment":"Mid-Market","region":"North America","industry":"Financial Services","acv":37597,"score":42.8,"tier":"High","at_risk":16092,"churn":64.6,"deterioration":48.7,"discount":21.2,"payment":28.0,"engagement":13.2,"collection":91.0},{"id":"CUST-0362","company":"Company_362","segment":"Enterprise","region":"Europe","industry":"Technology","acv":151148,"score":41.8,"tier":"High","at_risk":63180,"churn":24.6,"deterioration":63.2,"discount":10.6,"payment":66.0,"engagement":73.7,"collection":77.0},{"id":"CUST-0018","company":"Company_18","segment":"Enterprise","region":"North America","industry":"Manufacturing","acv":77505,"score":41.8,"tier":"High","at_risk":32397,"churn":25.3,"deterioration":48.3,"discount":19.8,"payment":72.6,"engagement":14.8,"collection":78.7},{"id":"CUST-0017","company":"Company_17","segment":"SMB","region":"North America","industry":"Manufacturing","acv":15002,"score":41.4,"tier":"High","at_risk":6211,"churn":53.5,"deterioration":50.0,"discount":15.0,"payment":39.4,"engagement":20.1,"collection":85.3},{"id":"CUST-0376","company":"Company_376","segment":"Enterprise","region":"Europe","industry":"Professional Services","acv":123208,"score":41.4,"tier":"High","at_risk":51008,"churn":57.6,"deterioration":51.5,"discount":3.1,"payment":42.4,"engagement":15.4,"collection":88.8},{"id":"CUST-0327","company":"Company_327","segment":"SMB","region":"Europe","industry":"Education","acv":11158,"score":41.3,"tier":"High","at_risk":4608,"churn":24.0,"deterioration":60.2,"discount":13.8,"payment":65.2,"engagement":15.6,"collection":77.4},{"id":"CUST-0074","company":"Company_74","segment":"Mid-Market","region":"Europe","industry":"Retail","acv":24677,"score":41.3,"tier":"High","at_risk":10192,"churn":53.4,"deterioration":42.6,"discount":20.0,"payment":42.6,"engagement":19.7,"collection":83.7},{"id":"CUST-0129","company":"Company_129","segment":"Enterprise","region":"Europe","industry":"Retail","acv":89299,"score":41.2,"tier":"High","at_risk":36791,"churn":79.4,"deterioration":48.7,"discount":9.4,"payment":13.4,"engagement":13.9,"collection":93.3},{"id":"CUST-0033","company":"Company_33","segment":"Mid-Market","region":"Europe","industry":"Education","acv":29037,"score":41.2,"tier":"High","at_risk":11963,"churn":81.1,"deterioration":23.3,"discount":23.1,"payment":25.8,"engagement":12.0,"collection":92.1},{"id":"CUST-0225","company":"Company_225","segment":"Mid-Market","region":"North America","industry":"Manufacturing","acv":28890,"score":41.1,"tier":"High","at_risk":11874,"churn":46.5,"deterioration":46.6,"discount":26.9,"payment":40.6,"engagement":20.5,"collection":84.7},{"id":"CUST-0003","company":"Company_3","segment":"SMB","region":"North America","industry":"Retail","acv":6192,"score":41.0,"tier":"High","at_risk":2539,"churn":40.2,"deterioration":56.7,"discount":13.6,"payment":48.0,"engagement":5.9,"collection":86.0},{"id":"CUST-0209","company":"Company_209","segment":"Enterprise","region":"Europe","industry":"Financial Services","acv":130592,"score":40.9,"tier":"High","at_risk":53412,"churn":25.0,"deterioration":51.0,"discount":13.1,"payment":72.2,"engagement":15.0,"collection":78.9},{"id":"CUST-0499","company":"Company_499","segment":"Mid-Market","region":"APAC","industry":"Manufacturing","acv":32118,"score":40.7,"tier":"High","at_risk":13072,"churn":66.2,"deterioration":46.5,"discount":8.8,"payment":30.0,"engagement":18.3,"collection":85.0},{"id":"CUST-0044","company":"Company_44","segment":"Mid-Market","region":"North America","industry":"Financial Services","acv":38645,"score":40.1,"tier":"High","at_risk":15497,"churn":80.2,"deterioration":0.9,"discount":16.2,"payment":50.4,"engagement":11.6,"collection":84.8},{"id":"CUST-0422","company":"Company_422","segment":"Enterprise","region":"APAC","industry":"Professional Services","acv":183850,"score":39.9,"tier":"Medium","at_risk":73356,"churn":97.2,"deterioration":3.2,"discount":8.8,"payment":32.8,"engagement":11.4,"collection":88.6},{"id":"CUST-0053","company":"Company_53","segment":"SMB","region":"APAC","industry":"Retail","acv":10465,"score":39.8,"tier":"Medium","at_risk":4165,"churn":66.0,"deterioration":55.1,"discount":9.4,"payment":17.2,"engagement":13.5,"collection":91.4},{"id":"CUST-0379","company":"Company_379","segment":"Mid-Market","region":"Europe","industry":"Retail","acv":54534,"score":39.8,"tier":"Medium","at_risk":21705,"churn":75.0,"deterioration":0.6,"discount":26.9,"payment":47.0,"engagement":10.9,"collection":86.5},{"id":"CUST-0368","company":"Company_368","segment":"SMB","region":"APAC","industry":"Manufacturing","acv":12769,"score":39.6,"tier":"Medium","at_risk":5057,"churn":27.3,"deterioration":57.0,"discount":9.4,"payment":61.2,"engagement":59.8,"collection":84.4},{"id":"CUST-0382","company":"Company_382","segment":"SMB","region":"Europe","industry":"Financial Services","acv":8026,"score":39.6,"tier":"Medium","at_risk":3178,"churn":55.1,"deterioration":55.2,"discount":13.1,"payment":26.4,"engagement":10.0,"collection":86.8},{"id":"CUST-0361","company":"Company_361","segment":"SMB","region":"North America","industry":"Technology","acv":4250,"score":39.6,"tier":"Medium","at_risk":1683,"churn":65.1,"deterioration":50.5,"discount":13.8,"payment":18.6,"engagement":15.1,"collection":90.7},{"id":"CUST-0291","company":"Company_291","segment":"SMB","region":"North America","industry":"Healthcare","acv":6341,"score":39.5,"tier":"Medium","at_risk":2505,"churn":94.6,"deterioration":0.0,"discount":13.7,"payment":33.4,"engagement":5.3,"collection":88.3},{"id":"CUST-0202","company":"Company_202","segment":"SMB","region":"North America","industry":"Manufacturing","acv":5751,"score":39.2,"tier":"Medium","at_risk":2254,"churn":71.1,"deterioration":50.0,"discount":18.1,"payment":7.0,"engagement":11.5,"collection":96.5},{"id":"CUST-0328","company":"Company_328","segment":"SMB","region":"Europe","industry":"Technology","acv":4962,"score":39.1,"tier":"Medium","at_risk":1940,"churn":40.4,"deterioration":47.7,"discount":23.8,"payment":41.2,"engagement":11.5,"collection":89.4},{"id":"CUST-0081","company":"Company_81","segment":"SMB","region":"Europe","industry":"Professional Services","acv":7397,"score":39.1,"tier":"Medium","at_risk":2892,"churn":77.3,"deterioration":38.1,"discount":21.2,"payment":8.4,"engagement":19.6,"collection":95.8},{"id":"CUST-0061","company":"Company_61","segment":"SMB","region":"North America","industry":"Media","acv":5468,"score":39.0,"tier":"Medium","at_risk":2133,"churn":43.2,"deterioration":55.1,"discount":22.5,"payment":31.0,"engagement":8.3,"collection":89.5},{"id":"CUST-0258","company":"Company_258","segment":"Enterprise","region":"North America","industry":"Retail","acv":102407,"score":38.7,"tier":"Medium","at_risk":39632,"churn":32.1,"deterioration":51.9,"discount":13.8,"payment":53.4,"engagement":16.3,"collection":83.3},{"id":"CUST-0446","company":"Company_446","segment":"SMB","region":"North America","industry":"Technology","acv":5647,"score":38.7,"tier":"Medium","at_risk":2185,"churn":51.6,"deterioration":54.9,"discount":8.1,"payment":31.4,"engagement":13.5,"collection":84.3},{"id":"CUST-0285","company":"Company_285","segment":"SMB","region":"Europe","industry":"Manufacturing","acv":9784,"score":38.7,"tier":"Medium","at_risk":3786,"churn":0.0,"deterioration":55.4,"discount":30.6,"payment":75.0,"engagement":59.8,"collection":72.5},{"id":"CUST-0417","company":"Company_417","segment":"Enterprise","region":"APAC","industry":"Education","acv":149372,"score":37.8,"tier":"Medium","at_risk":56463,"churn":25.9,"deterioration":52.4,"discount":14.4,"payment":56.2,"engagement":14.5,"collection":76.9},{"id":"CUST-0497","company":"Company_497","segment":"Mid-Market","region":"Europe","industry":"Retail","acv":45959,"score":37.7,"tier":"Medium","at_risk":17327,"churn":41.6,"deterioration":61.9,"discount":20.6,"payment":22.6,"engagement":17.0,"collection":88.7},{"id":"CUST-0102","company":"Company_102","segment":"SMB","region":"North America","industry":"Manufacturing","acv":8342,"score":37.7,"tier":"Medium","at_risk":3145,"churn":64.8,"deterioration":53.6,"discount":15.0,"payment":7.6,"engagement":15.1,"collection":96.2},{"id":"CUST-0242","company":"Company_242","segment":"SMB","region":"APAC","industry":"Media","acv":6899,"score":37.5,"tier":"Medium","at_risk":2587,"churn":27.6,"deterioration":52.6,"discount":21.9,"payment":46.8,"engagement":13.5,"collection":81.6},{"id":"CUST-0031","company":"Company_31","segment":"SMB","region":"North America","industry":"Manufacturing","acv":6649,"score":37.4,"tier":"Medium","at_risk":2487,"churn":52.1,"deterioration":44.4,"discount":16.2,"payment":29.8,"engagement":14.8,"collection":90.1},{"id":"CUST-0067","company":"Company_67","segment":"SMB","region":"APAC","industry":"Professional Services","acv":11461,"score":37.3,"tier":"Medium","at_risk":4275,"churn":15.1,"deterioration":58.7,"discount":16.2,"payment":59.6,"engagement":21.8,"collection":80.2},{"id":"CUST-0272","company":"Company_272","segment":"Mid-Market","region":"APAC","industry":"Technology","acv":34677,"score":37.3,"tier":"Medium","at_risk":12935,"churn":42.3,"deterioration":48.0,"discount":10.6,"payment":41.8,"engagement":13.6,"collection":84.1},{"id":"CUST-0188","company":"Company_188","segment":"Enterprise","region":"North America","industry":"Retail","acv":170434,"score":37.1,"tier":"Medium","at_risk":63231,"churn":27.7,"deterioration":46.9,"discount":18.8,"payment":53.2,"engagement":13.4,"collection":83.4},{"id":"CUST-0123","company":"Company_123","segment":"Enterprise","region":"LATAM","industry":"Financial Services","acv":141535,"score":37.0,"tier":"Medium","at_risk":52368,"churn":0.0,"deterioration":55.3,"discount":13.1,"payment":82.2,"engagement":71.1,"collection":73.9},{"id":"CUST-0426","company":"Company_426","segment":"SMB","region":"APAC","industry":"Media","acv":8666,"score":37.0,"tier":"Medium","at_risk":3206,"churn":0.0,"deterioration":56.5,"discount":17.5,"payment":77.6,"engagement":50.8,"collection":71.2},{"id":"CUST-0366","company":"Company_366","segment":"Mid-Market","region":"North America","industry":"Technology","acv":42840,"score":36.9,"tier":"Medium","at_risk":15808,"churn":30.7,"deterioration":46.0,"discount":23.1,"payment":46.2,"engagement":11.6,"collection":86.9},{"id":"CUST-0488","company":"Company_488","segment":"Mid-Market","region":"Europe","industry":"Technology","acv":26645,"score":36.8,"tier":"Medium","at_risk":9805,"churn":0.0,"deterioration":33.6,"discount":19.3,"payment":98.0,"engagement":0,"collection":61.0},{"id":"CUST-0249","company":"Company_249","segment":"Mid-Market","region":"LATAM","industry":"Financial Services","acv":47599,"score":36.6,"tier":"Medium","at_risk":17421,"churn":30.1,"deterioration":49.9,"discount":18.1,"payment":45.8,"engagement":12.0,"collection":87.1},{"id":"CUST-0356","company":"Company_356","segment":"SMB","region":"APAC","industry":"Manufacturing","acv":6964,"score":36.5,"tier":"Medium","at_risk":2542,"churn":32.6,"deterioration":58.4,"discount":18.1,"payment":34.0,"engagement":10.5,"collection":88.0},{"id":"CUST-0149","company":"Company_149","segment":"Mid-Market","region":"North America","industry":"Education","acv":32787,"score":36.5,"tier":"Medium","at_risk":11967,"churn":38.9,"deterioration":39.7,"discount":20.0,"payment":43.6,"engagement":14.0,"collection":83.2},{"id":"CUST-0219","company":"Company_219","segment":"SMB","region":"Europe","industry":"Media","acv":6434,"score":36.3,"tier":"Medium","at_risk":2336,"churn":81.2,"deterioration":7.8,"discount":18.8,"payment":24.8,"engagement":8.1,"collection":92.6},{"id":"CUST-0147","company":"Company_147","segment":"Mid-Market","region":"North America","industry":"Retail","acv":40762,"score":36.0,"tier":"Medium","at_risk":14674,"churn":33.3,"deterioration":52.3,"discount":10.6,"payment":43.2,"engagement":10.6,"collection":83.4},{"id":"CUST-0240","company":"Company_240","segment":"Enterprise","region":"APAC","industry":"Technology","acv":127559,"score":35.8,"tier":"Medium","at_risk":45666,"churn":50.3,"deterioration":50.0,"discount":19.4,"payment":17.2,"engagement":13.0,"collection":91.4},{"id":"CUST-0235","company":"Company_235","segment":"SMB","region":"North America","industry":"Education","acv":5499,"score":35.7,"tier":"Medium","at_risk":1963,"churn":29.4,"deterioration":49.3,"discount":8.8,"payment":51.0,"engagement":13.0,"collection":84.5},{"id":"CUST-0063","company":"Company_63","segment":"SMB","region":"LATAM","industry":"Healthcare","acv":7457,"score":35.2,"tier":"Medium","at_risk":2625,"churn":34.6,"deterioration":49.8,"discount":19.4,"payment":34.0,"engagement":17.5,"collection":88.0},{"id":"CUST-0365","company":"Company_365","segment":"SMB","region":"LATAM","industry":"Retail","acv":6144,"score":35.1,"tier":"Medium","at_risk":2157,"churn":30.9,"deterioration":49.8,"discount":22.5,"payment":35.4,"engagement":11.5,"collection":92.3},{"id":"CUST-0344","company":"Company_344","segment":"SMB","region":"North America","industry":"Retail","acv":7074,"score":35.1,"tier":"Medium","at_risk":2483,"churn":0.0,"deterioration":64.3,"discount":9.8,"payment":68.2,"engagement":0,"collection":75.9},{"id":"CUST-0350","company":"Company_350","segment":"Enterprise","region":"North America","industry":"Retail","acv":160086,"score":35.1,"tier":"Medium","at_risk":56190,"churn":32.2,"deterioration":38.0,"discount":11.9,"payment":54.4,"engagement":19.7,"collection":82.8},{"id":"CUST-0441","company":"Company_441","segment":"SMB","region":"Europe","industry":"Media","acv":6773,"score":34.9,"tier":"Medium","at_risk":2364,"churn":61.4,"deterioration":50.7,"discount":18.8,"payment":0.0,"engagement":22.0,"collection":100.0},{"id":"CUST-0312","company":"Company_312","segment":"Mid-Market","region":"Europe","industry":"Financial Services","acv":35764,"score":34.7,"tier":"Medium","at_risk":12410,"churn":28.8,"deterioration":53.4,"discount":10.0,"payment":43.0,"engagement":12.7,"collection":88.5},{"id":"CUST-0109","company":"Company_109","segment":"Enterprise","region":"North America","industry":"Professional Services","acv":149367,"score":34.7,"tier":"Medium","at_risk":51830,"churn":37.1,"deterioration":54.9,"discount":10.0,"payment":31.2,"engagement":13.6,"collection":89.4},{"id":"CUST-0049","company":"Company_49","segment":"SMB","region":"APAC","industry":"Education","acv":14566,"score":34.6,"tier":"Medium","at_risk":5040,"churn":27.4,"deterioration":48.3,"discount":11.2,"payment":48.2,"engagement":15.8,"collection":80.9},{"id":"CUST-0420","company":"Company_420","segment":"SMB","region":"North America","industry":"Manufacturing","acv":4911,"score":34.5,"tier":"Medium","at_risk":1694,"churn":40.9,"deterioration":0.0,"discount":25.6,"payment":68.4,"engagement":71.9,"collection":75.8},{"id":"CUST-0378","company":"Company_378","segment":"Mid-Market","region":"Europe","industry":"Media","acv":32386,"score":34.3,"tier":"Medium","at_risk":11108,"churn":17.2,"deterioration":52.2,"discount":19.4,"payment":49.0,"engagement":19.7,"collection":85.5},{"id":"CUST-0402","company":"Company_402","segment":"SMB","region":"APAC","industry":"Healthcare","acv":5778,"score":34.3,"tier":"Medium","at_risk":1982,"churn":24.4,"deterioration":59.9,"discount":23.8,"payment":29.0,"engagement":15.3,"collection":85.5},{"id":"CUST-0099","company":"Company_99","segment":"Enterprise","region":"North America","industry":"Technology","acv":152967,"score":34.3,"tier":"Medium","at_risk":52468,"churn":19.6,"deterioration":51.2,"discount":16.2,"payment":49.4,"engagement":18.3,"collection":85.3},{"id":"CUST-0035","company":"Company_35","segment":"Mid-Market","region":"LATAM","industry":"Technology","acv":31477,"score":34.2,"tier":"Medium","at_risk":10765,"churn":68.1,"deterioration":0.0,"discount":11.2,"payment":46.0,"engagement":64.0,"collection":82.0},{"id":"CUST-0023","company":"Company_23","segment":"SMB","region":"Europe","industry":"Media","acv":8279,"score":34.2,"tier":"Medium","at_risk":2831,"churn":35.6,"deterioration":46.2,"discount":23.1,"payment":29.2,"engagement":8.7,"collection":90.4},{"id":"CUST-0373","company":"Company_373","segment":"Mid-Market","region":"APAC","industry":"Manufacturing","acv":25031,"score":34.2,"tier":"Medium","at_risk":8561,"churn":25.8,"deterioration":55.5,"discount":18.8,"payment":35.2,"engagement":14.5,"collection":82.4},{"id":"CUST-0024","company":"Company_24","segment":"SMB","region":"APAC","industry":"Media","acv":8832,"score":34.0,"tier":"Medium","at_risk":3003,"churn":34.8,"deterioration":47.8,"discount":5.6,"payment":41.8,"engagement":21.6,"collection":84.1},{"id":"CUST-0098","company":"Company_98","segment":"Enterprise","region":"Europe","industry":"Media","acv":151252,"score":33.4,"tier":"Medium","at_risk":50518,"churn":15.4,"deterioration":54.5,"discount":26.2,"payment":39.8,"engagement":20.7,"collection":85.1},{"id":"CUST-0351","company":"Company_351","segment":"SMB","region":"North America","industry":"Technology","acv":4453,"score":33.4,"tier":"Medium","at_risk":1487,"churn":11.6,"deterioration":46.7,"discount":20.6,"payment":56.4,"engagement":23.1,"collection":86.8},{"id":"CUST-0427","company":"Company_427","segment":"Mid-Market","region":"Europe","industry":"Education","acv":25438,"score":33.3,"tier":"Medium","at_risk":8471,"churn":41.1,"deterioration":52.4,"discount":7.5,"payment":25.6,"engagement":5.3,"collection":92.2},{"id":"CUST-0498","company":"Company_498","segment":"SMB","region":"North America","industry":"Media","acv":5576,"score":33.2,"tier":"Medium","at_risk":1851,"churn":0.0,"deterioration":60.2,"discount":11.9,"payment":63.0,"engagement":59.7,"collection":83.5},{"id":"CUST-0248","company":"Company_248","segment":"Mid-Market","region":"North America","industry":"Manufacturing","acv":37837,"score":33.1,"tier":"Medium","at_risk":12524,"churn":37.9,"deterioration":53.8,"discount":14.4,"payment":21.6,"engagement":7.3,"collection":94.2}],"filters":{"segments":["Enterprise","Mid-Market","SMB"],"regions":["APAC","Europe","LATAM","North America"],"tiers":["Critical","High","Medium","Low"]},"meta":{"as_of":"2025-12","period_start":"2024-01","period_end":"2025-12","total_months":24}};
@@ -522,10 +545,40 @@ const alpha = (hex, a) => {
     const n = parseInt(h.length === 3 ? h.split('').map(c=>c+c).join('') : h, 16);
     return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
 };
+const hexToRgb = hex => {
+    const h = hex.replace('#','');
+    const n = parseInt(h.length === 3 ? h.split('').map(c=>c+c).join('') : h, 16);
+    return [(n>>16)&255, (n>>8)&255, n&255];
+};
+const relLuminance = ([r,g,b]) => {
+    const f = c => { c/=255; return c<=0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); };
+    const [R,G,B] = [f(r),f(g),f(b)];
+    return 0.2126*R + 0.7152*G + 0.0722*B;
+};
+const contrastRatio = (hex1, hex2) => {
+    const L1 = relLuminance(hexToRgb(hex1)), L2 = relLuminance(hexToRgb(hex2));
+    const [a,b] = [Math.max(L1,L2), Math.min(L1,L2)];
+    return (a+0.05)/(b+0.05);
+};
+const blendOver = (fgHex, a, bgHex) => {
+    const [fr,fgc,fb] = hexToRgb(fgHex), [br,bgc,bb] = hexToRgb(bgHex);
+    const mix = (f,b) => Math.round(f*a + b*(1-a));
+    return `#${[mix(fr,br),mix(fgc,bgc),mix(fb,bb)].map(x=>x.toString(16).padStart(2,'0')).join('')}`;
+};
+// Picks the text color (light or dark) that gives the higher, WCAG-safer
+// contrast against a semi-transparent fill actually blended over its panel —
+// a fixed light/dark threshold breaks whenever the accent hue or its alpha
+// ramp changes, so we measure the real contrast instead of guessing it.
+const bestTextOn = (fillHex, a, surfaceHex, lightText, darkText) => {
+    const blended = blendOver(fillHex, a, surfaceHex);
+    return contrastRatio(lightText, blended) >= contrastRatio(darkText, blended) ? lightText : darkText;
+};
 
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function chartBase() {
     return {
         responsive: true, maintainAspectRatio: false,
+        animation: REDUCED_MOTION ? false : undefined,
         interaction: { mode: 'index', intersect: false },
         plugins: {
             legend: { display: false },
@@ -597,6 +650,7 @@ function tierChart() {
             backgroundColor: t.map((_,i)=>C.tierRamp[i]), borderColor: cssVar('--surface'),
             borderWidth: 3, hoverOffset: 6 }] },
         options: { responsive: true, maintainAspectRatio: false, cutout: '68%',
+            animation: REDUCED_MOTION ? false : undefined,
             plugins: { legend: { display: false }, tooltip: { ...chartBase().plugins.tooltip,
                 callbacks: { label: c => { const x=t[c.dataIndex];
                     return `  ${f$full(x.total_risk)} · ${x.count} acct${x.count>1?'s':''} · ${pct(x.total_risk/total*100)}`; } } } } }
@@ -645,13 +699,23 @@ function heatmap() {
     const rows = D.risk_drivers;
     let max = 0; rows.forEach(r => cols.forEach(([k]) => max = Math.max(max, r[k])));
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const surface = cssVar('--surface');
+    const lightText = dark ? '#f3f5f8' : '#ffffff';
+    const darkText = dark ? '#080a0e' : '#0b1320';
+    // Five fixed alpha stops rather than a continuous blend: a continuous
+    // ramp crosses an alpha band (~0.76-0.84) where neither light nor dark
+    // text clears WCAG AA against this accent hue in either theme. These
+    // stops are pre-verified to give >=4.5:1 contrast with real margin, and
+    // as a bonus a quantized heatmap scans more clearly than a gradient.
+    const ALPHA_STOPS = [0.10, 0.30, 0.50, 0.68, 0.90];
+    const stopFor = t => ALPHA_STOPS[Math.min(ALPHA_STOPS.length - 1, Math.floor(t * ALPHA_STOPS.length))];
     let html = '<colgroup><col class="segcol">' + cols.map(()=>'<col>').join('') + '</colgroup>'
              + '<thead><tr><th>Segment</th>' + cols.map(c=>`<th>${c[1]}</th>`).join('') + '</tr></thead><tbody>';
     rows.forEach(r => {
         html += `<tr><td class="seg">${esc(r.segment)}</td>` + cols.map(([k]) => {
-            const v = r[k], t = v / max;
-            const bg = alpha(C.accent, 0.06 + t * 0.84);
-            const fg = t > 0.5 ? (dark ? '#0b0d12' : '#ffffff') : cssVar('--text');
+            const v = r[k], t = v / max, a = stopFor(t);
+            const bg = alpha(C.accent, a);
+            const fg = bestTextOn(C.accent, a, surface, lightText, darkText);
             return `<td class="cell" style="background:${bg};color:${fg}">${v.toFixed(0)}</td>`;
         }).join('') + '</tr>';
     });
@@ -734,15 +798,20 @@ function renderTable() {
     document.querySelectorAll('thead th').forEach(th=>{
         const on = th.dataset.col === sortCol;
         th.classList.toggle('sorted', on);
+        th.setAttribute('aria-sort', on ? (sortDir===1?'ascending':'descending') : 'none');
         const a = th.querySelector('.arr'); if (a) a.textContent = on ? (sortDir===1?'▲':'▼') : '▼';
     });
 }
 
+function sortBy(th){
+    const c = th.dataset.col; if (!c) return;
+    if (sortCol===c) sortDir*=-1; else { sortCol=c; sortDir = th.dataset.type==='num' ? -1 : 1; }
+    renderTable();
+}
 document.querySelectorAll('thead th').forEach(th=>{
-    th.addEventListener('click', ()=>{
-        const c = th.dataset.col; if (!c) return;
-        if (sortCol===c) sortDir*=-1; else { sortCol=c; sortDir = th.dataset.type==='num' ? -1 : 1; }
-        renderTable();
+    th.addEventListener('click', ()=>sortBy(th));
+    th.addEventListener('keydown', e=>{
+        if (e.key==='Enter' || e.key===' ') { e.preventDefault(); sortBy(th); }
     });
 });
 ['fSeg','fReg','fTier'].forEach(id=>document.getElementById(id).addEventListener('change', renderTable));
