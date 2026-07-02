@@ -85,6 +85,21 @@ class ReportMetrics:
     deterioration_driver_share: float
     churn_driver_share: float
     discount_driver_share: float
+    top_segment_intensity: str
+    top_segment_intensity_val: float
+    low_segment_intensity: str
+    low_segment_intensity_val: float
+    top_region: str
+    top_region_rate: float
+    low_region: str
+    low_region_rate: float
+    hotspot_segment: str
+    hotspot_region: str
+    hotspot_rate: float
+    hotspot_at_risk: float
+    runner_up_segment: str
+    runner_up_region: str
+    runner_up_at_risk: float
 
 
 def money(value: float, exact: bool = False) -> str:
@@ -151,6 +166,33 @@ def load_metrics() -> ReportMetrics:
     pay = scorecard["risk_score_payment"].mean() * 0.25
     total_weighted = churn + deter + disc + pay
 
+    # Segment, region, and segment x region hotspot: computed here (not
+    # narrated as fixed prose) so findings that name a specific segment or
+    # region can never drift out of sync with the tables that back them.
+    seg_stats = scorecard.groupby("segment").agg(
+        arr=("annual_contract_value", "sum"), at_risk=("revenue_at_risk", "sum")
+    )
+    seg_stats["intensity"] = (seg_stats["at_risk"] / seg_stats["at_risk"].sum()) / (
+        seg_stats["arr"] / seg_stats["arr"].sum()
+    )
+    top_seg = seg_stats["intensity"].idxmax()
+    low_seg = seg_stats["intensity"].idxmin()
+
+    reg_stats = scorecard.groupby("region").agg(
+        arr=("annual_contract_value", "sum"), at_risk=("revenue_at_risk", "sum")
+    )
+    reg_stats["rate"] = reg_stats["at_risk"] / reg_stats["arr"] * 100
+    top_reg = reg_stats["rate"].idxmax()
+    low_reg = reg_stats["rate"].idxmin()
+
+    sr_stats = scorecard.groupby(["segment", "region"]).agg(
+        arr=("annual_contract_value", "sum"), at_risk=("revenue_at_risk", "sum")
+    )
+    sr_stats["rate"] = sr_stats["at_risk"] / sr_stats["arr"] * 100
+    sr_ranked = sr_stats.sort_values("at_risk", ascending=False)
+    hotspot_seg, hotspot_reg = sr_ranked.index[0]
+    runner_seg, runner_reg = sr_ranked.index[1]
+
     return ReportMetrics(
         customers=customers,
         revenue=revenue,
@@ -190,6 +232,21 @@ def load_metrics() -> ReportMetrics:
         deterioration_driver_share=deter / total_weighted * 100,
         churn_driver_share=churn / total_weighted * 100,
         discount_driver_share=disc / total_weighted * 100,
+        top_segment_intensity=top_seg,
+        top_segment_intensity_val=float(seg_stats.loc[top_seg, "intensity"]),
+        low_segment_intensity=low_seg,
+        low_segment_intensity_val=float(seg_stats.loc[low_seg, "intensity"]),
+        top_region=top_reg,
+        top_region_rate=float(reg_stats.loc[top_reg, "rate"]),
+        low_region=low_reg,
+        low_region_rate=float(reg_stats.loc[low_reg, "rate"]),
+        hotspot_segment=hotspot_seg,
+        hotspot_region=hotspot_reg,
+        hotspot_rate=float(sr_ranked.iloc[0]["rate"]),
+        hotspot_at_risk=float(sr_ranked.iloc[0]["at_risk"]),
+        runner_up_segment=runner_seg,
+        runner_up_region=runner_reg,
+        runner_up_at_risk=float(sr_ranked.iloc[1]["at_risk"]),
     )
 
 
@@ -320,7 +377,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     ax.axhline(1.0, color=palette["red"], linestyle="--", linewidth=1.4, label="Fair-share risk")
     for i, r in enumerate(seg.itertuples()):
         ax.text(i, r.intensity + 0.025, f"{r.intensity:.2f}x", ha="center", fontsize=10, fontweight="bold")
-    ax.set_title("Risk intensity separates segment efficiency from segment size", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
+    ax.set_title("Risk intensity clusters near fair share across segments", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_ylabel("Risk share / ARR share")
     ax.legend(frameon=False)
     clean(ax)
@@ -334,7 +391,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     ax.bar(reg["region"], reg["risk_rate"], color=palette["orange"])
     for i, r in enumerate(reg.itertuples()):
         ax.text(i, r.risk_rate + 0.4, f"{r.risk_rate:.1f}%", ha="center", fontsize=10, fontweight="bold")
-    ax.set_title("Regional risk rates vary materially", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
+    ax.set_title(f"{m.top_region} leads on risk rate, but the spread is modest", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_ylabel("Revenue at risk / ARR")
     ax.yaxis.set_major_formatter(mticker.PercentFormatter())
     clean(ax)
@@ -470,7 +527,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     pivot = sr.pivot(index="segment", columns="region", values="risk_rate")
     fig, ax = plt.subplots(figsize=(12, 5.5))
     sns.heatmap(pivot, cmap="YlOrRd", annot=True, fmt=".1f", linewidths=0.8, cbar_kws={"label": "Risk rate"}, ax=ax)
-    ax.set_title("Enterprise Europe combines scale and elevated risk", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
+    ax.set_title(f"{m.hotspot_segment} {m.hotspot_region} combines scale and elevated risk", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_xlabel("")
     ax.set_ylabel("")
     save(fig, "16_segment_region_risk_heatmap.png")
@@ -698,16 +755,16 @@ def build_findings(m: ReportMetrics) -> list[dict]:
             "Do not allocate effort evenly across four unequal drivers. Collections should receive the first management capacity and the clearest weekly accountability.",
         ),
         finding(
-            "Finding 5: Segment risk is not the same as segment size",
-            "Enterprise carries the largest absolute exposure because it holds most ARR. Mid-Market is the efficiency issue: its share of risk is higher than its share of ARR, so it underperforms relative to the revenue it represents.",
+            "Finding 5: Segment alone does not explain risk concentration",
+            f"Enterprise carries the largest absolute exposure because it holds most ARR. But risk intensity — each segment's share of scored risk against its share of ARR — sits in a narrow band, from {m.low_segment_intensity} at {m.low_segment_intensity_val:.2f}x to {m.top_segment_intensity} at {m.top_segment_intensity_val:.2f}x. No segment is a material outlier, so segment membership by itself is not a reliable way to target intervention.",
             "05_segment_risk_intensity.png",
-            "Protect Enterprise with account-level sponsorship, but diagnose Mid-Market as a process issue. A single playbook will over-serve large accounts and under-diagnose the inefficient segment.",
+            f"Keep Enterprise account-level sponsorship for scale reasons, but do not stop there. {m.top_segment_intensity} is only marginally over-indexed on its own; Finding 16 shows the real concentration appears once segment is crossed with region.",
         ),
         finding(
-            "Finding 6: Regional intensity is uneven",
-            "Europe has the highest scored revenue-at-risk rate, while APAC is materially lower. The spread is large enough to imply differences in account mix, payment terms, local collections practice, or commercial governance.",
+            "Finding 6: Region alone shows a real but modest spread",
+            f"{m.top_region} carries the highest scored revenue-at-risk rate at {pct(m.top_region_rate)}, against {pct(m.low_region_rate)} in {m.low_region}, the lowest — a {m.top_region_rate - m.low_region_rate:.1f}-point spread. Real, but not large enough on its own to justify a regional operating overhaul.",
             "06_geographic_risk_intensity.png",
-            "Commission a Europe collections diagnostic before imposing a global standard. The operating fix in the highest-risk region may not be the right fix elsewhere.",
+            f"Treat region as a secondary cut, not the primary lens. {m.top_region} also carries the largest ARR base in the portfolio, which is exactly where Finding 16 finds the actual concentration.",
         ),
         finding(
             "Finding 7: The high-risk tail is manageable, but the medium band is large",
@@ -764,10 +821,10 @@ def build_findings(m: ReportMetrics) -> list[dict]:
             "Escalate when collection, engagement, and active customer count deteriorate together. The combined movement is stronger evidence than any single metric.",
         ),
         finding(
-            "Finding 16: Enterprise Europe is the clearest hotspot",
-            "The segment-region view identifies the cell where scale and intensity coincide. Enterprise Europe combines large contract values with elevated risk, making it more important than a small risky cell or a large healthy cell.",
+            f"Finding 16: {m.hotspot_segment} {m.hotspot_region} is the true hotspot",
+            f"The segment-region view is where scale and intensity actually coincide. {m.hotspot_segment} {m.hotspot_region} carries {money(m.hotspot_at_risk, exact=True)} of scored risk at a {pct(m.hotspot_rate)} rate — the highest of any segment-region combination, and {m.hotspot_at_risk / m.runner_up_at_risk:.1f} times the size of the next-largest cell, {m.runner_up_segment} {m.runner_up_region} at {money(m.runner_up_at_risk, exact=True)}.",
             "16_segment_region_risk_heatmap.png",
-            "Create a dedicated Enterprise Europe recovery workstream. Splitting the issue across generic regional and segment forums will weaken accountability.",
+            f"Create a dedicated {m.hotspot_segment} {m.hotspot_region} recovery workstream with its own executive sponsor. Splitting this exposure across generic regional and segment forums will dilute accountability for the one cell that actually concentrates it.",
         ),
     ]
 

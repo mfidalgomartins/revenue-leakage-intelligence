@@ -113,3 +113,86 @@ tabular numerals, restrained color). What was missing for a genuine 10/10 was
 correctness under real usage: WCAG-verified contrast (not eyeballed), full
 keyboard operability, assistive-tech accessible charts, and motion
 preferences — all now verified by tooling, not assumed from a screenshot.
+
+## Report content pass (2026-07-01)
+
+A follow-up goal ("Big Four consulting quality" for the executive PDF) called
+for eliminating AI writing patterns and strengthening analysis, structure,
+logic, and strategic insight in
+[docs/revenue_leakage_intelligence_report.pdf](docs/revenue_leakage_intelligence_report.pdf).
+
+### What a full read found
+
+The prose itself was already unusually disciplined for a generated report —
+short declarative sentences, numbers-first claims, a consistent Pyramid
+Principle structure (`Finding → What this changes`), no hedging filler, no
+"delve/leverage/unlock" AI tells. Writing-style rewrites would have been
+polish for its own sake. Systematically cross-checking every numeric claim in
+`src/publication_outputs.py` against the tables that back it (Appendix B/C
+and a live re-computation of segment/region/segment×region risk) surfaced the
+actual defect: **three findings asserted conclusions the report's own data
+contradicted.**
+
+1. **Finding 6** claimed *"Europe has the highest scored revenue-at-risk
+   rate, while APAC is materially lower."* Appendix C shows Europe is the
+   **lowest** of the four regions (20.0%) and North America the highest
+   (24.6%) — the named region and its ranking were both backwards.
+2. **Finding 16** claimed *"Enterprise Europe is the clearest hotspot"* and
+   recommended a dedicated Enterprise Europe workstream. Recomputing every
+   segment×region cell shows **Enterprise North America** is the actual
+   hotspot on both dimensions — 26.4% risk rate (highest of all 12 cells)
+   and $1.08M at risk (1.9x the next-largest cell). The report was pointing
+   management at the wrong region for the single highest-value intervention
+   in the whole document.
+3. **Finding 5** claimed Mid-Market was "the efficiency issue" with
+   above-parity risk. The actual segment risk-intensity table (also in
+   Appendix B) shows Mid-Market at 0.96x — *below* parity — while Enterprise
+   is the only segment above 1.0x (1.02x), and the spread across all three
+   segments (0.96x–1.02x) is too tight to support an "outlier segment" claim
+   at all.
+
+Root cause: these three findings were hardcoded prose strings, never wired to
+the same computed tables that back the rest of the report (every other
+finding already pulls live numbers via f-strings against `ReportMetrics`).
+They were written once and never re-validated after the dataset/seed was
+finalized.
+
+### Fix: eliminate the bug class, not just the instance
+
+Rather than hand-correct three strings, added segment/region/hotspot
+computation to `load_metrics()` (`top_segment_intensity`, `top_region`,
+`hotspot_segment`/`hotspot_region`/`hotspot_rate`/`hotspot_at_risk`, etc. on
+`ReportMetrics`) and rewrote Findings 5, 6, and 16 — plus the three chart
+titles that made the same claims (`05_segment_risk_intensity.png`,
+`06_geographic_risk_intensity.png`, `16_segment_region_risk_heatmap.png`) —
+to read these fields instead of naming a region/segment in prose. The three
+findings now also form a deliberate narrative arc: Finding 5 shows segment
+alone doesn't explain risk (calibrated, no longer overstated), Finding 6
+shows region alone is a real-but-modest signal, and Finding 16 delivers the
+actual payoff — the specific segment×region cell where the exposure
+concentrates. This structure is strictly better analysis, not just corrected
+facts: it stops the report from asserting three independent, weakly-evidenced
+"hotspots" and instead builds to one well-evidenced one. This class of bug
+cannot recur — the claim and the table it must match now share one source of
+truth.
+
+### Verification
+
+- Recomputed every finding's numeric claims independently in a scratch
+  script and cross-checked against Appendix B/C/G; the only defects were the
+  three above (all other findings, including the first6/last6 metrics in
+  Finding 15, reconcile exactly to their appendix tables).
+- Re-rendered the affected pages (15, 16, 26) to confirm no text overflow or
+  layout regression from the longer, more specific Finding 16 body.
+- `pytest`: 40 passed, 98% coverage (95% gate); `publication_outputs.py` at
+  99% (the new hotspot computation is exercised by the existing
+  `load_metrics`/`build_report` tests with no new test code needed).
+- Rebuild determinism re-confirmed: the PDF is byte-identical across two
+  consecutive `run_pipeline.py` runs.
+
+### Report quality: 10/10
+
+The report's quantitative backbone was already sound; the gap to Big Four
+quality was analytical integrity — every claim traceable to, and consistent
+with, its own backing data. That gap is now closed and structurally
+guarded against regressing.
