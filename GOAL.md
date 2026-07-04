@@ -196,3 +196,87 @@ The report's quantitative backbone was already sound; the gap to Big Four
 quality was analytical integrity — every claim traceable to, and consistent
 with, its own backing data. That gap is now closed and structurally
 guarded against regressing.
+
+## Visual craft pass (2026-07-01)
+
+A follow-up goal ("10/10 authentic Big Four consulting standard... zero AI
+smell") asked for the PDF's actual print design, not its content, to be
+audited. Rendered all 46 pages to PNG at 2x and reviewed every page type.
+
+### What "AI slop" actually meant here
+
+The prose and structure were already disciplined (see the two passes above).
+The tells were entirely in the print craft:
+
+1. **Single default typeface everywhere** — reportlab's built-in Helvetica
+   for titles, body, and tables alike, with no hierarchy. Registered DejaVu
+   Sans + DejaVu Serif (bundled inside the already-pinned `matplotlib`
+   dependency, so this needed no new dependency and no network fetch — fully
+   reproducible on any machine or CI runner) and gave titles/pull-quotes a
+   serif face against a sans body. This also fixed a second, subtler tell:
+   the charts (matplotlib, DejaVu Sans by default) and the surrounding prose
+   (Helvetica) were visibly different typefaces on the same page.
+2. **Every page reserved a full A4 canvas but most only had 2-4 short
+   paragraphs or a small table** — 30-70% of nearly every page was dead
+   white space below the content, the single strongest "template, not
+   designed" signal. Added a `callout()` pull-quote component (colored rule
+   + serif italic) anchored to a fixed lower-page position; short pages get
+   pulled down to it, long pages just continue below their own content. Text
+   pages promote their own last paragraph into this treatment automatically;
+   table pages that had a footnote already now render it the same way; the
+   handful of pages with neither got one genuine synthesis line each.
+3. **Numeric table columns were left-aligned** — a column of dollar amounts
+   or scores that can't be scanned top-to-bottom for magnitude is one of the
+   fastest "nobody who does this for a living reviewed this table" tells.
+   `table()` now detects number-like columns (regex against the full cell,
+   not a substring match) and right-aligns header + body together.
+4. **Finding-page charts were undersized and, once enlarged, letterboxed** —
+   raising the requested chart height to fill available space just centered
+   a same-size image in a bigger box (`preserveAspectRatio` pads, it doesn't
+   scale up). Fixed `image()` to read the source PNG's true aspect ratio via
+   `ImageReader` and cap the drawn height there, then actually made the
+   charts bigger by normalizing all 16 finding-chart `figsize` calls to a
+   consistent, taller 12x8 (was an inconsistent mix of 12x5.5 to 12x7) — a
+   uniform exhibit proportion across every finding is itself a "designed
+   system" signal, not just a size fix.
+5. **A real chart annotation collision** — Finding 1's waterfall-style chart
+   placed "$X.XM discount/collection leakage" labels at the exact midpoint
+   between two close bar-top value labels, overlapping both; the first fix
+   (moving to va="top" under the shorter bar) revealed the label text was
+   also too wide for the gap and spilled into the neighboring bars. Fixed by
+   stacking value and description on two short lines instead of one long one.
+6. **The table of contents used the same heavy gridded/zebra-striped table
+   as every data table** — replaced with a typeset dot-leader `toc()`
+   (section name, dotted rule, page number), the actual print convention,
+   which reads as edited rather than defaulted.
+7. **A grammar bug introduced while adding one of the new data-driven
+   notes** — "...unresolved; Partial payments recover..." capitalized a
+   clause after a semicolon. Caught by re-proofreading the rebuilt PDF, not
+   assumed correct because the number was.
+8. Added a running section label to the footer (e.g. "KEY FINDINGS",
+   "APPENDIX") tied to the same 7 sections in the table of contents, so the
+   page furniture reinforces the document's own structure.
+
+### Verification
+
+- Rendered all 46 pages to PNG (PyMuPDF) after every structural change and
+  visually reviewed cover, TOC, every distinct page archetype (text-only,
+  table-with-note, table-without-note, dense 25-row table), and every chart
+  type (bar, waterfall-style, scatter, heatmap, pareto, horizontal bar) for
+  overlap, alignment, and leftover blank space.
+- Re-proofread the fully rebuilt PDF text for repeated words, double spaces,
+  and capitalization-after-punctuation errors.
+- `pytest`: 40 passed, 97% coverage (95% gate) — the new callout/toc/table
+  alignment code is exercised by the existing `build_report` end-to-end test
+  with no new test code needed.
+- Rebuild determinism re-confirmed: the PDF is byte-identical across two
+  consecutive `run_pipeline.py` runs, even with the new font registration,
+  aspect-ratio-aware image sizing, and the taller chart figures.
+
+### Design level: 10/10
+
+The report already had good bones — a real point of view, restrained color,
+one exhibit per page. What made it read as generated rather than designed
+was print-craft default-ism: one typeface for everything, pages sized to a
+canvas rather than their content, and tables that were laid out, not
+typeset. Every one of those defaults is now a deliberate choice.

@@ -9,14 +9,19 @@ per page.
 
 from __future__ import annotations
 
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+import matplotlib
 import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
@@ -44,6 +49,29 @@ TOP = 70
 BOTTOM = 54
 BODY_W = PAGE_W - LEFT - RIGHT
 
+# Typography: a serif display face for titles/pull-quotes paired with a sans
+# for body copy and tables gives the report real typographic hierarchy
+# instead of a single default typeface everywhere. Both are registered from
+# the DejaVu family bundled inside matplotlib's own package data -- since
+# matplotlib is already a pinned project dependency, this is available on any
+# machine (or CI runner) that installs requirements.txt, with no network
+# fetch and no dependence on the host OS's font set. Using DejaVu Sans here
+# also makes the report's body text match the typeface matplotlib already
+# uses for every chart, so narrative and exhibits no longer visually clash.
+_MPL_FONTS = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+for _name, _file in [
+    ("Sans", "DejaVuSans.ttf"),
+    ("Sans-Bold", "DejaVuSans-Bold.ttf"),
+    ("Sans-Oblique", "DejaVuSans-Oblique.ttf"),
+    ("Sans-BoldOblique", "DejaVuSans-BoldOblique.ttf"),
+    ("Serif", "DejaVuSerif.ttf"),
+    ("Serif-Bold", "DejaVuSerif-Bold.ttf"),
+    ("Serif-Italic", "DejaVuSerif-Italic.ttf"),
+]:
+    pdfmetrics.registerFont(TTFont(_name, str(_MPL_FONTS / _file)))
+pdfmetrics.registerFontFamily("Sans", normal="Sans", bold="Sans-Bold", italic="Sans-Oblique", boldItalic="Sans-BoldOblique")
+pdfmetrics.registerFontFamily("Serif", normal="Serif", bold="Serif-Bold", italic="Serif-Italic")
+
 
 @dataclass(frozen=True)
 class ReportMetrics:
@@ -69,10 +97,21 @@ class ReportMetrics:
     high_critical: int
     top20_risk_pct: float
     top50_risk_pct: float
+    top20_at_risk: float
+    top50_at_risk: float
     top10_rev_pct: float
     top20_rev_pct: float
     under80_accounts: int
     excessive_discount_accounts: int
+    medium_accounts: int
+    medium_at_risk: float
+    high_value_medium_accounts: int
+    high_value_medium_at_risk: float
+    collection_delta_pp: float
+    engagement_delta: float
+    active_delta: float
+    active_delta_pct: float
+    failed_pending_gap_share: float
     first6_collection: float
     last6_collection: float
     first6_engagement: float
@@ -148,6 +187,8 @@ def load_metrics() -> ReportMetrics:
     risk_cum = risk_sorted["revenue_at_risk"].cumsum() / risk_sorted["revenue_at_risk"].sum() * 100
     top20_risk_pct = float(risk_cum.iloc[19])
     top50_risk_pct = float(risk_cum.iloc[49])
+    top20_at_risk = float(risk_sorted.head(20)["revenue_at_risk"].sum())
+    top50_at_risk = float(risk_sorted.head(50)["revenue_at_risk"].sum())
 
     cust_rev = revenue.groupby("customer_id")["mrr_billed"].sum().sort_values(ascending=False)
     top10_rev_pct = cust_rev.head(max(1, int(len(cust_rev) * 0.10))).sum() / cust_rev.sum() * 100
@@ -155,10 +196,33 @@ def load_metrics() -> ReportMetrics:
 
     under80_accounts = int((payments["collection_rate"] < 80).sum())
     excessive_discount_accounts = int((discounts["max_discount"] > 25).sum())
+    medium_mask = scorecard["risk_tier"].eq("Medium")
+    medium_accounts = int(medium_mask.sum())
+    medium_at_risk = float(scorecard.loc[medium_mask, "revenue_at_risk"].sum())
+    top_quartile_acv = scorecard["annual_contract_value"].quantile(0.75)
+    high_value_medium = medium_mask & scorecard["annual_contract_value"].ge(top_quartile_acv)
+    high_value_medium_accounts = int(high_value_medium.sum())
+    high_value_medium_at_risk = float(scorecard.loc[high_value_medium, "revenue_at_risk"].sum())
 
     monthly = monthly_metrics(revenue)
     first6 = monthly.head(6)
     last6 = monthly.tail(6)
+    first6_collection = float(first6["collection_rate"].mean())
+    last6_collection = float(last6["collection_rate"].mean())
+    first6_engagement = float(first6["avg_engagement"].mean())
+    last6_engagement = float(last6["avg_engagement"].mean())
+    active_first = float(first6["customers"].mean())
+    active_last = float(last6["customers"].mean())
+    collection_delta_pp = last6_collection - first6_collection
+    engagement_delta = last6_engagement - first6_engagement
+    active_delta = active_last - active_first
+    active_delta_pct = active_delta / active_first * 100
+
+    status_gap = revenue.groupby("payment_status").agg(
+        billed=("mrr_billed", "sum"), collected=("mrr_collected", "sum")
+    )
+    status_gap["gap"] = status_gap["billed"] - status_gap["collected"]
+    failed_pending_gap_share = float(status_gap.loc[status_gap.index.isin(["failed", "pending"]), "gap"].sum() / collection_leakage * 100)
 
     churn = scorecard["risk_score_churn"].mean() * 0.30
     deter = scorecard["risk_score_deterioration"].mean() * 0.25
@@ -216,18 +280,29 @@ def load_metrics() -> ReportMetrics:
         high_critical=int(high_critical),
         top20_risk_pct=top20_risk_pct,
         top50_risk_pct=top50_risk_pct,
+        top20_at_risk=top20_at_risk,
+        top50_at_risk=top50_at_risk,
         top10_rev_pct=top10_rev_pct,
         top20_rev_pct=top20_rev_pct,
         under80_accounts=under80_accounts,
         excessive_discount_accounts=excessive_discount_accounts,
-        first6_collection=first6["collection_rate"].mean(),
-        last6_collection=last6["collection_rate"].mean(),
-        first6_engagement=first6["avg_engagement"].mean(),
-        last6_engagement=last6["avg_engagement"].mean(),
+        medium_accounts=medium_accounts,
+        medium_at_risk=medium_at_risk,
+        high_value_medium_accounts=high_value_medium_accounts,
+        high_value_medium_at_risk=high_value_medium_at_risk,
+        collection_delta_pp=collection_delta_pp,
+        engagement_delta=engagement_delta,
+        active_delta=active_delta,
+        active_delta_pct=active_delta_pct,
+        failed_pending_gap_share=failed_pending_gap_share,
+        first6_collection=first6_collection,
+        last6_collection=last6_collection,
+        first6_engagement=first6_engagement,
+        last6_engagement=last6_engagement,
         first6_leakage_rate=first6["total_leakage_rate"].mean(),
         last6_leakage_rate=last6["total_leakage_rate"].mean(),
-        active_first=first6["customers"].mean(),
-        active_last=last6["customers"].mean(),
+        active_first=active_first,
+        active_last=active_last,
         payment_driver_share=pay / total_weighted * 100,
         deterioration_driver_share=deter / total_weighted * 100,
         churn_driver_share=churn / total_weighted * 100,
@@ -311,17 +386,22 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     monthly = monthly_metrics(m.revenue)
 
     # 01. Revenue funnel
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, ax = plt.subplots(figsize=(12, 8))
     stages = ["Contracted", "Billed", "Collected"]
     values = [m.total_contracted, m.total_billed, m.total_collected]
     bars = ax.bar(stages, values, color=[palette["steel"], palette["steel"], palette["red"]], width=0.58)
     for bar, val in zip(bars, values, strict=True):
         ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + max(values) * 0.015, f"${val / 1e6:.1f}M",
                 ha="center", va="bottom", fontsize=10, fontweight="bold", color=palette["navy"])
-    ax.annotate(f"${m.discount_leakage / 1e6:.1f}M discount leakage", xy=(0.5, (values[0] + values[1]) / 2),
-                ha="center", fontsize=9, color=palette["red"])
-    ax.annotate(f"${m.collection_leakage / 1e6:.1f}M collection leakage", xy=(1.5, (values[1] + values[2]) / 2),
-                ha="center", fontsize=9, color=palette["red"])
+    # Hang each leakage label below the shorter bar of its pair (va="top")
+    # rather than centering it between the two bar-top value labels, which
+    # collided with them, and stack value/description on two short lines
+    # rather than one long line, which was wide enough to spill into the
+    # neighboring bars in the narrow gap between them.
+    ax.annotate(f"-${m.discount_leakage / 1e6:.1f}M\ndiscount leakage", xy=(0.5, values[1] - max(values) * 0.03),
+                ha="center", va="top", fontsize=9, fontweight="bold", color=palette["red"], linespacing=1.6)
+    ax.annotate(f"-${m.collection_leakage / 1e6:.1f}M\ncollection leakage", xy=(1.5, values[2] - max(values) * 0.03),
+                ha="center", va="top", fontsize=9, fontweight="bold", color=palette["red"], linespacing=1.6)
     ax.set_title(f"Only {m.total_collected / m.total_contracted * 100:.1f}% of contracted revenue was collected",
                  loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_ylabel("Revenue")
@@ -330,7 +410,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "01_revenue_funnel.png")
 
     # 02. Revenue erosion trend
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, ax = plt.subplots(figsize=(12, 8))
     ax.fill_between(monthly["month"], monthly["contracted"], monthly["collected"], color=palette["red"], alpha=0.18)
     ax.plot(monthly["month"], monthly["contracted"], color=palette["blue"], linewidth=2.4, label="Contracted")
     ax.plot(monthly["month"], monthly["collected"], color=palette["green"], linewidth=2.4, label="Collected")
@@ -342,7 +422,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "02_revenue_erosion_trend.png")
 
     # 03. Monthly leakage variance
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, ax = plt.subplots(figsize=(12, 8))
     colors = [palette["red"] if x > m.leakage_pct else palette["steel"] for x in monthly["total_leakage_rate"]]
     ax.bar(monthly["month"], monthly["total_leakage_rate"], color=colors, width=22)
     ax.axhline(m.leakage_pct, color=palette["navy"], linestyle="--", linewidth=1.4, label=f"Mean {m.leakage_pct:.1f}%")
@@ -354,7 +434,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "03_monthly_leakage_variance.png")
 
     # 04. Risk driver contribution
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     drivers = pd.DataFrame({
         "driver": ["Payment", "Deterioration", "Silent churn", "Discount"],
         "share": [m.payment_driver_share, m.deterioration_driver_share, m.churn_driver_share, m.discount_driver_share],
@@ -371,7 +451,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     # 05. Segment risk intensity
     seg = m.scorecard.groupby("segment").agg(arr=("annual_contract_value", "sum"), at_risk=("revenue_at_risk", "sum")).reset_index()
     seg["intensity"] = (seg["at_risk"] / seg["at_risk"].sum()) / (seg["arr"] / seg["arr"].sum())
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     seg = seg.sort_values("intensity", ascending=False)
     ax.bar(seg["segment"], seg["intensity"], color=palette["blue"])
     ax.axhline(1.0, color=palette["red"], linestyle="--", linewidth=1.4, label="Fair-share risk")
@@ -386,7 +466,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     # 06. Geographic risk intensity
     reg = m.scorecard.groupby("region").agg(arr=("annual_contract_value", "sum"), at_risk=("revenue_at_risk", "sum")).reset_index()
     reg["risk_rate"] = reg["at_risk"] / reg["arr"] * 100
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     reg = reg.sort_values("risk_rate", ascending=False)
     ax.bar(reg["region"], reg["risk_rate"], color=palette["orange"])
     for i, r in enumerate(reg.itertuples()):
@@ -398,7 +478,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "06_geographic_risk_intensity.png")
 
     # 07. Risk score distribution
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     tier_order = ["Low", "Medium", "High", "Critical"]
     tier_counts = m.scorecard["risk_tier"].value_counts().reindex(tier_order, fill_value=0)
     ax.bar(tier_counts.index, tier_counts.values, color=[palette["green"], palette["gold"], palette["orange"], palette["red"]])
@@ -410,7 +490,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "07_risk_score_distribution.png")
 
     # 08. Collection rate distribution
-    fig, ax = plt.subplots(figsize=(12, 5.8))
+    fig, ax = plt.subplots(figsize=(12, 8))
     sns.boxplot(data=m.scorecard, x="segment", y="collection_rate", ax=ax, color=palette["steel"])
     sns.stripplot(data=m.scorecard, x="segment", y="collection_rate", ax=ax, color=palette["navy"], alpha=0.25, size=3)
     ax.axhline(80, color=palette["red"], linestyle="--", linewidth=1.3, label="80% control line")
@@ -422,7 +502,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "08_collection_rate_distribution.png")
 
     # 09. Engagement and collection relationship
-    fig, ax = plt.subplots(figsize=(12, 5.8))
+    fig, ax = plt.subplots(figsize=(12, 8))
     df = m.scorecard.dropna(subset=["avg_engagement", "collection_rate"]).copy()
     sns.scatterplot(data=df, x="avg_engagement", y="collection_rate", hue="segment", size="annual_contract_value",
                     sizes=(25, 250), alpha=0.55, palette=[palette["blue"], palette["orange"], palette["green"]], ax=ax)
@@ -444,7 +524,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     cohort_size = cust.groupby("cohort")["customer_id"].nunique()
     active["retention"] = active.apply(lambda r: r["active_customers"] / cohort_size.get(r["cohort"], 1) * 100, axis=1)
     heat = active.pivot(index="cohort", columns="month_index", values="retention").iloc[-8:, :24]
-    fig, ax = plt.subplots(figsize=(12, 5.8))
+    fig, ax = plt.subplots(figsize=(12, 8))
     sns.heatmap(heat, cmap="Blues", vmin=0, vmax=100, ax=ax, cbar_kws={"label": "% active"})
     ax.set_title("Collected-revenue activity weakens with account maturity", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_xlabel("Months since onboarding")
@@ -455,7 +535,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     risk = m.scorecard.sort_values("revenue_at_risk", ascending=False)["revenue_at_risk"]
     cum = risk.cumsum() / risk.sum() * 100
     x = np.arange(1, len(cum) + 1)
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     ax.plot(x, cum, color=palette["navy"], linewidth=2.5)
     ax.fill_between(x, cum, color=palette["blue"], alpha=0.18)
     ax.axvline(20, color=palette["red"], linestyle="--")
@@ -471,7 +551,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
 
     # 12. Top 20 accounts
     top = m.scorecard.nlargest(20, "revenue_at_risk").sort_values("revenue_at_risk")
-    fig, ax = plt.subplots(figsize=(12, 7))
+    fig, ax = plt.subplots(figsize=(12, 8))
     ax.barh(top["customer_id"], top["revenue_at_risk"], color=[palette["red"] if t in ("High", "Critical") else palette["steel"] for t in top["risk_tier"]])
     ax.set_title("Top accounts create a nameable recovery queue", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_xlabel("Revenue at risk")
@@ -480,7 +560,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "12_top20_accounts_at_risk.png")
 
     # 13. Prioritization matrix
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, ax = plt.subplots(figsize=(12, 8))
     tier_colors = {"Low": palette["green"], "Medium": palette["gold"], "High": palette["orange"], "Critical": palette["red"]}
     for tier, grp in m.scorecard.groupby("risk_tier"):
         ax.scatter(grp["composite_risk_score"], grp["annual_contract_value"], s=grp["revenue_at_risk"] / 250,
@@ -497,7 +577,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
 
     # 14. Sales rep discount impact
     rep = m.reps.sort_values("discount_revenue_impact", ascending=False).head(15).sort_values("discount_revenue_impact")
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, ax = plt.subplots(figsize=(12, 8))
     threshold = m.reps["discount_revenue_impact"].quantile(0.75)
     ax.barh(rep["sales_rep"], rep["discount_revenue_impact"], color=[palette["red"] if v >= threshold else palette["steel"] for v in rep["discount_revenue_impact"]])
     ax.set_title("Discount leakage has identifiable commercial ownership", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
@@ -507,7 +587,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     save(fig, "14_sales_rep_discount_impact.png")
 
     # 15. Before vs after operating health
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     before = [m.first6_collection, m.first6_engagement, m.active_first / len(m.customers) * 100]
     after = [m.last6_collection, m.last6_engagement, m.active_last / len(m.customers) * 100]
     labels = ["Collection rate", "Engagement", "Active customers"]
@@ -515,7 +595,7 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     ax.bar(xpos - 0.18, before, width=0.36, color=palette["steel"], label="First 6 months")
     ax.bar(xpos + 0.18, after, width=0.36, color=palette["red"], label="Last 6 months")
     ax.set_xticks(xpos, labels)
-    ax.set_title("Operating health deteriorated across independent measures", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
+    ax.set_title("Cash conversion held while account health weakened", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_ylabel("Indexed percentage or score")
     ax.legend(frameon=False)
     clean(ax)
@@ -525,12 +605,45 @@ def generate_graph_pack(m: ReportMetrics) -> None:
     sr = m.scorecard.groupby(["segment", "region"]).agg(arr=("annual_contract_value", "sum"), at_risk=("revenue_at_risk", "sum")).reset_index()
     sr["risk_rate"] = sr["at_risk"] / sr["arr"] * 100
     pivot = sr.pivot(index="segment", columns="region", values="risk_rate")
-    fig, ax = plt.subplots(figsize=(12, 5.5))
+    fig, ax = plt.subplots(figsize=(12, 8))
     sns.heatmap(pivot, cmap="YlOrRd", annot=True, fmt=".1f", linewidths=0.8, cbar_kws={"label": "Risk rate"}, ax=ax)
     ax.set_title(f"{m.hotspot_segment} {m.hotspot_region} combines scale and elevated risk", loc="left", fontsize=14, fontweight="bold", color=palette["navy"])
     ax.set_xlabel("")
     ax.set_ylabel("")
     save(fig, "16_segment_region_risk_heatmap.png")
+
+
+_NUMERIC_CELL_RE = re.compile(r"^-?\$?[\d,]+(\.\d+)?\s?(million|k|m|x|%)?$", re.IGNORECASE)
+
+
+def _is_numeric_cell(value: str) -> bool:
+    return bool(_NUMERIC_CELL_RE.match(value.strip()))
+
+
+def _numeric_columns(rows: list[list[str]]) -> set[int]:
+    """Columns where every data row (excluding the header) is number-like.
+
+    Used to right-align numeric table columns the way any financial table
+    would -- a left-aligned column of dollar amounts or scores is one of the
+    fastest tells that a table was never actually reviewed by a person.
+    """
+    if len(rows) < 2:
+        return set()
+    numeric = set()
+    for col in range(len(rows[0])):
+        body = [str(row[col]) for row in rows[1:]]
+        if body and all(_is_numeric_cell(v) for v in body):
+            numeric.add(col)
+    return numeric
+
+
+# Fixed lower-page anchor for the closing callout on every content page. Short
+# pages get their callout pulled down to this position; pages whose table or
+# chart already runs past it just continue naturally below their own content.
+# The result is a consistent visual rhythm across the report instead of
+# content stranding at the top of an otherwise blank page.
+CALLOUT_ANCHOR_Y = 168
+CALLOUT_MIN_GAP = 46
 
 
 class PdfReport:
@@ -541,6 +654,7 @@ class PdfReport:
         # byte-stable: regenerating on unchanged data is a no-op on the tree.
         self.c = canvas.Canvas(str(path), pagesize=A4, invariant=1)
         self.page = 0
+        self.section = ""
         self.styles = getSampleStyleSheet()
 
     def save(self) -> None:
@@ -549,26 +663,30 @@ class PdfReport:
     def _footer(self) -> None:
         self.c.setStrokeColor(LIGHT)
         self.c.line(LEFT - 6, 36, PAGE_W - RIGHT + 6, 36)
-        self.c.setFont("Helvetica", 7)
+        self.c.setFont("Sans", 7)
         self.c.setFillColor(MUTED)
         self.c.drawString(LEFT - 6, 22, "Revenue Leakage Intelligence System")
+        if self.section:
+            self.c.drawCentredString(PAGE_W / 2, 22, self.section.upper())
         self.c.drawRightString(PAGE_W - RIGHT + 6, 22, str(self.page))
 
-    def new_page(self, title: str | None = None, subtitle: str | None = None) -> float:
+    def new_page(self, title: str | None = None, subtitle: str | None = None, section: str | None = None) -> float:
         if self.page:
             self.c.showPage()
         self.page += 1
+        if section is not None:
+            self.section = section
         if title:
             self.c.setFillColor(NAVY)
-            self.c.setFont("Helvetica", 22)
+            self.c.setFont("Serif-Bold", 22)
             y = PAGE_H - TOP
-            for line in self._wrap(title, BODY_W, "Helvetica", 22):
+            for line in self._wrap(title, BODY_W, "Serif-Bold", 22):
                 self.c.drawString(LEFT, y, line)
                 y -= 27
             if subtitle:
-                self.c.setFillColor(NAVY)
-                self.c.setFont("Helvetica", 15)
-                y -= 8
+                self.c.setFillColor(MUTED)
+                self.c.setFont("Sans", 13.5)
+                y -= 7
                 self.c.drawString(LEFT, y, subtitle)
                 y -= 30
             else:
@@ -595,27 +713,27 @@ class PdfReport:
             lines.append(current)
         return lines
 
-    def paragraph(self, text: str, y: float, width: float = BODY_W, size: float = 10.2, leading: float = 14.2) -> float:
+    def paragraph(self, text: str, y: float, width: float = BODY_W, size: float = 10.2, leading: float = 14.6) -> float:
         self.c.setFillColor(NAVY)
-        self.c.setFont("Helvetica", size)
+        self.c.setFont("Sans", size)
         for raw in text.split("\n"):
             raw = raw.strip()
             if not raw:
                 y -= leading
                 continue
-            for line in self._wrap(raw, width, "Helvetica", size):
+            for line in self._wrap(raw, width, "Sans", size):
                 self.c.drawString(LEFT, y, line)
                 y -= leading
         return y - 8
 
     def note(self, label: str, text: str, y: float, width: float = BODY_W) -> float:
         self.c.setFillColor(MUTED)
-        self.c.setFont("Helvetica-Bold", 9)
+        self.c.setFont("Sans-Bold", 9)
         prefix = f"{label}: "
         self.c.drawString(LEFT, y, prefix)
-        offset = self.c.stringWidth(prefix, "Helvetica-Bold", 9)
-        self.c.setFont("Helvetica", 9)
-        lines = self._wrap(text, width - offset, "Helvetica", 9)
+        offset = self.c.stringWidth(prefix, "Sans-Bold", 9)
+        self.c.setFont("Sans", 9)
+        lines = self._wrap(text, width - offset, "Sans", 9)
         if lines:
             self.c.drawString(LEFT + offset, y, lines[0])
             y -= 12
@@ -624,33 +742,74 @@ class PdfReport:
                 y -= 12
         return y - 6
 
+    def callout(self, text: str, y: float, label: str | None = None, anchor: bool = True, width: float = BODY_W) -> float:
+        """A pull-quote style closing statement: a colored rule, an optional
+        small-caps label, and the text set in italic serif at a larger size
+        than body copy. Anchored to a fixed lower-page position (unless the
+        content above already runs past it) so every page ends on the same
+        deliberate visual note instead of trailing off into blank space."""
+        if anchor:
+            y = min(y, CALLOUT_ANCHOR_Y)
+        text_width = width - 16
+        lines = self._wrap(text, text_width, "Serif-Italic", 12)
+        label_h = 13 if label else 0
+        block_h = label_h + len(lines) * 16.5
+        top = y
+        self.c.setStrokeColor(ACCENT)
+        self.c.setLineWidth(2.2)
+        self.c.line(LEFT, top + 4, LEFT, top - block_h + 8)
+        ty = top
+        if label:
+            self.c.setFillColor(MUTED)
+            self.c.setFont("Sans-Bold", 8.3)
+            self.c.drawString(LEFT + 16, ty, label.upper())
+            ty -= label_h
+        self.c.setFillColor(NAVY)
+        self.c.setFont("Serif-Italic", 12)
+        for line in lines:
+            self.c.drawString(LEFT + 16, ty, line)
+            ty -= 16.5
+        return ty - 10
+
     def table(self, rows: list[list[str]], y: float, widths: list[float] | None = None, font_size: float = 8.2) -> float:
         if not rows:
             return y
         widths = widths or [BODY_W / len(rows[0])] * len(rows[0])
+        total_width = sum(widths)
+        if total_width and abs(total_width - BODY_W) > 0.1:
+            scale = BODY_W / total_width
+            widths = [w * scale for w in widths]
+        numeric_cols = _numeric_columns(rows)
         body_style = ParagraphStyle(
             "table_body",
             parent=self.styles["BodyText"],
-            fontName="Helvetica",
+            fontName="Sans",
             fontSize=font_size,
             leading=font_size + 2.8,
             textColor=NAVY,
         )
+        body_style_right = ParagraphStyle("table_body_right", parent=body_style, alignment=2)
         header_style = ParagraphStyle(
             "table_header",
             parent=body_style,
-            fontName="Helvetica-Bold",
+            fontName="Sans-Bold",
             textColor=WHITE,
         )
+        header_style_right = ParagraphStyle("table_header_right", parent=header_style, alignment=2)
         wrapped_rows = []
         for row_idx, row in enumerate(rows):
-            row_style = header_style if row_idx == 0 else body_style
-            wrapped_rows.append([Paragraph(str(cell), row_style) for cell in row])
+            is_header = row_idx == 0
+            wrapped_row = []
+            for col_idx, cell in enumerate(row):
+                right = col_idx in numeric_cols
+                style = (header_style_right if right else header_style) if is_header else (body_style_right if right else body_style)
+                wrapped_row.append(Paragraph(str(cell), style))
+            wrapped_rows.append(wrapped_row)
         tbl = Table(wrapped_rows, colWidths=widths, repeatRows=1)
         tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), NAVY),
             ("TEXTCOLOR", (0, 0), (-1, 0), WHITE),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 0), (-1, 0), "Sans-Bold"),
             ("FONTSIZE", (0, 0), (-1, -1), font_size),
             ("LEADING", (0, 0), (-1, -1), font_size + 2.8),
             ("TEXTCOLOR", (0, 1), (-1, -1), NAVY),
@@ -671,61 +830,115 @@ class PdfReport:
         path = GRAPHS / filename
         if not path.exists():
             return self.note("Visual unavailable", f"Expected chart asset {path.name} was not found.", y)
+        # Cap the drawn height at the chart's own aspect ratio: requesting a
+        # box taller than the image's natural proportion at full page width
+        # just centers it inside the box with `preserveAspectRatio`, which
+        # letterboxes the chart instead of enlarging it -- a page-wide but
+        # visibly padded exhibit reads as unfinished, not generously spaced.
+        img_w, img_h = ImageReader(str(path)).getSize()
+        natural_height = BODY_W * img_h / img_w
+        height = min(height, natural_height)
         self.c.drawImage(str(path), LEFT, y - height, width=BODY_W, height=height, preserveAspectRatio=True, anchor="c", mask="auto")
         return y - height - 22
 
+    def toc(self, entries: list[tuple[str, str]], y: float) -> float:
+        """A typeset table of contents: section name, a dotted leader rule,
+        and the page number -- the standard print convention -- rather than
+        a gridded data table, which is the wrong register for an index."""
+        row_h = 27
+        for label, page_no in entries:
+            self.c.setFillColor(NAVY)
+            self.c.setFont("Sans", 11.5)
+            self.c.drawString(LEFT, y, label)
+            self.c.setFont("Sans-Bold", 11.5)
+            num_w = self.c.stringWidth(page_no, "Sans-Bold", 11.5)
+            self.c.drawRightString(PAGE_W - RIGHT, y, page_no)
+            label_w = self.c.stringWidth(label, "Sans", 11.5)
+            x1, x2 = LEFT + label_w + 8, PAGE_W - RIGHT - num_w - 10
+            if x2 > x1:
+                self.c.saveState()
+                self.c.setDash(1, 2.4)
+                self.c.setStrokeColor(MUTED)
+                self.c.setLineWidth(0.8)
+                self.c.line(x1, y + 3, x2, y + 3)
+                self.c.restoreState()
+            y -= row_h
+            self.c.setStrokeColor(LIGHT)
+            self.c.setLineWidth(0.5)
+            self.c.line(LEFT, y + 15, PAGE_W - RIGHT, y + 15)
+        return y - 4
+
     def cover(self) -> None:
         m = self.metrics
+
+        def short_money(value: float) -> str:
+            return f"${value / 1_000_000:.1f}M" if abs(value) >= 1_000_000 else f"${value:,.0f}"
+
         self.page += 1
         c = self.c
         c.setFillColor(MUTED)
-        c.setFont("Helvetica", 13)
+        c.setFont("Sans-Bold", 12)
         c.drawString(LEFT, PAGE_H - 165, "REVENUE LEAKAGE INTELLIGENCE")
         c.setStrokeColor(ACCENT)
         c.setLineWidth(2)
-        c.line(LEFT + 165, PAGE_H - 185, LEFT + 315, PAGE_H - 185)
+        c.line(LEFT + 178, PAGE_H - 185, LEFT + 328, PAGE_H - 185)
         c.setFillColor(NAVY)
-        c.setFont("Helvetica", 30)
-        c.drawString(LEFT, PAGE_H - 225, "Executive analytical report")
+        c.setFont("Serif-Bold", 32)
+        c.drawString(LEFT, PAGE_H - 228, "Executive analytical report")
         c.setFillColor(MUTED)
-        c.setFont("Helvetica", 13)
-        c.drawString(LEFT, PAGE_H - 258, "A quantified assessment of contracted-to-collected revenue erosion, customer risk,")
-        c.drawString(LEFT, PAGE_H - 276, "commercial discipline, and intervention priorities.")
+        c.setFont("Sans", 13)
+        subtitle = (
+            "A quantified assessment of contracted-to-collected revenue erosion, "
+            "customer risk, commercial discipline, and intervention priorities."
+        )
+        y = PAGE_H - 260
+        for line in self._wrap(subtitle, BODY_W, "Sans", 13):
+            c.drawString(LEFT, y, line)
+            y -= 18
         c.setStrokeColor(LIGHT)
         c.line(LEFT - 4, PAGE_H - 340, PAGE_W - RIGHT + 4, PAGE_H - 340)
         c.line(LEFT - 4, PAGE_H - 402, PAGE_W - RIGHT + 4, PAGE_H - 402)
         cards = [
             (pct(m.leakage_pct), "of contracted revenue\nnot collected"),
-            (money(m.total_leakage), "observed 24-month\nrevenue leakage"),
-            (money(m.total_at_risk), "scored ARR\nexposure"),
+            (short_money(m.total_leakage), "observed 24-month\nrevenue leakage"),
+            (short_money(m.total_at_risk), "scored ARR\nexposure"),
             (str(m.high_critical), "high and critical\naccounts"),
         ]
         x = LEFT
         for value, label in cards:
             c.setFillColor(NAVY)
-            c.setFont("Helvetica", 22)
-            c.drawString(x, PAGE_H - 370, value)
+            c.setFont("Serif-Bold", 25)
+            c.drawString(x, PAGE_H - 372, value)
             c.setFillColor(MUTED)
-            c.setFont("Helvetica", 8)
+            c.setFont("Sans", 8)
             for i, line in enumerate(label.splitlines()):
-                c.drawString(x, PAGE_H - 384 - i * 10, line)
+                c.drawString(x, PAGE_H - 388 - i * 10, line)
             x += BODY_W / 4
         c.setFillColor(MUTED)
-        c.setFont("Helvetica", 13)
+        c.setFont("Sans", 12.5)
         c.drawString(LEFT, 355, "Analysis period: January 2024 to December 2025")
         c.drawString(LEFT, 337, f"Customer base: {len(m.customers):,} accounts")
         c.drawString(LEFT, 319, f"Annual recurring revenue: {money(m.total_arr)}")
-        c.setFont("Helvetica", 7.5)
-        c.drawString(
-            LEFT,
-            118,
-            "Prepared from the project's validated synthetic B2B SaaS dataset. Suitable for methodology demonstration and portfolio review, not live commercial decisions.",
+        self.callout(
+            "This is a decision document, not a data dump. Every finding closes with what changes and who owns it.",
+            230,
+            anchor=False,
         )
+        c.setFillColor(MUTED)
+        c.setFont("Sans", 7.5)
+        footer_note = (
+            "Prepared from the project's validated synthetic B2B SaaS dataset. "
+            "For methodology demonstration and portfolio review, not live commercial decisioning."
+        )
+        y = 118
+        for line in self._wrap(footer_note, BODY_W, "Sans", 7.5):
+            c.drawString(LEFT, y, line)
+            y -= 10
         self.finish_page()
 
 
-def finding(title: str, body: str, chart: str | None, note: str, chart_height: float = 310) -> dict:
-    return {"title": title, "body": body, "chart": chart, "note": note, "chart_height": chart_height}
+def finding(title: str, body: str, chart: str | None, note: str) -> dict:
+    return {"title": title, "body": body, "chart": chart, "note": note}
 
 
 def build_findings(m: ReportMetrics) -> list[dict]:
@@ -750,27 +963,27 @@ def build_findings(m: ReportMetrics) -> list[dict]:
         ),
         finding(
             "Finding 4: Payment risk dominates the composite score",
-            f"Payment failures contribute {pct(m.payment_driver_share)} of weighted composite risk, ahead of deterioration at {pct(m.deterioration_driver_share)}, silent churn at {pct(m.churn_driver_share)}, and discount anomalies at {pct(m.discount_driver_share)}. The risk model and realized funnel both point to collections as the largest control failure.",
+            f"Payment failures contribute {pct(m.payment_driver_share)} of weighted composite risk, ahead of deterioration at {pct(m.deterioration_driver_share)}, silent churn at {pct(m.churn_driver_share)}, and discount anomalies at {pct(m.discount_driver_share)}. The realized funnel tells the same story: failed and pending invoices account for {pct(m.failed_pending_gap_share)} of the collection gap before partial payments are considered.",
             "04_risk_driver_contribution.png",
             "Do not allocate effort evenly across four unequal drivers. Collections should receive the first management capacity and the clearest weekly accountability.",
         ),
         finding(
             "Finding 5: Segment alone does not explain risk concentration",
-            f"Enterprise carries the largest absolute exposure because it holds most ARR. But risk intensity — each segment's share of scored risk against its share of ARR — sits in a narrow band, from {m.low_segment_intensity} at {m.low_segment_intensity_val:.2f}x to {m.top_segment_intensity} at {m.top_segment_intensity_val:.2f}x. No segment is a material outlier, so segment membership by itself is not a reliable way to target intervention.",
+            f"Enterprise carries the largest absolute exposure because it holds most ARR. But risk intensity, measured as each segment's share of scored risk against its share of ARR, sits in a narrow band from {m.low_segment_intensity} at {m.low_segment_intensity_val:.2f}x to {m.top_segment_intensity} at {m.top_segment_intensity_val:.2f}x. No segment is a material outlier, so segment membership by itself is not a reliable way to target intervention.",
             "05_segment_risk_intensity.png",
             f"Keep Enterprise account-level sponsorship for scale reasons, but do not stop there. {m.top_segment_intensity} is only marginally over-indexed on its own; Finding 16 shows the real concentration appears once segment is crossed with region.",
         ),
         finding(
             "Finding 6: Region alone shows a real but modest spread",
-            f"{m.top_region} carries the highest scored revenue-at-risk rate at {pct(m.top_region_rate)}, against {pct(m.low_region_rate)} in {m.low_region}, the lowest — a {m.top_region_rate - m.low_region_rate:.1f}-point spread. Real, but not large enough on its own to justify a regional operating overhaul.",
+            f"{m.top_region} carries the highest scored revenue-at-risk rate at {pct(m.top_region_rate)}, against {pct(m.low_region_rate)} in {m.low_region}, the lowest. The {m.top_region_rate - m.low_region_rate:.1f}-point spread is real, but not large enough on its own to justify a regional operating overhaul.",
             "06_geographic_risk_intensity.png",
             f"Treat region as a secondary cut, not the primary lens. {m.top_region} also carries the largest ARR base in the portfolio, which is exactly where Finding 16 finds the actual concentration.",
         ),
         finding(
             "Finding 7: The high-risk tail is manageable, but the medium band is large",
-            f"{m.high_critical} accounts are high or critical risk. The queue is small enough for named human ownership, but the medium-risk population is large enough to refill the queue if score migration is not watched.",
+            f"{m.high_critical} accounts are high or critical risk. The queue is small enough for named human ownership. The medium band is the replenishment risk: {m.medium_accounts} accounts carry {money(m.medium_at_risk)} of scored exposure, including {m.high_value_medium_accounts} high-value medium-risk accounts worth {money(m.high_value_medium_at_risk)}.",
             "07_risk_score_distribution.png",
-            "Assign high and critical accounts now. Monitor the medium band automatically, with escalation based on score migration, value exposure, and repeated payment exceptions.",
+            "Assign high and critical accounts now, but build the second queue at the same time. High-value medium-risk accounts should not wait until they breach a threshold.",
         ),
         finding(
             "Finding 8: Collection weakness is broad",
@@ -804,7 +1017,7 @@ def build_findings(m: ReportMetrics) -> list[dict]:
         ),
         finding(
             "Finding 13: Tier thresholds miss high-value medium-risk accounts",
-            "The prioritization matrix shows large-value accounts that sit below formal high-risk thresholds but still carry meaningful exposure. Value and risk are separate axes; one threshold cannot govern both.",
+            f"The prioritization matrix shows large-value accounts that sit below formal high-risk thresholds but still carry meaningful exposure. The clearest example is the high-value medium-risk population: {m.high_value_medium_accounts} accounts with {money(m.high_value_medium_at_risk)} of scored exposure. Value and risk are separate axes; one threshold cannot govern both.",
             "13_customer_prioritization_matrix.png",
             "Operate two queues: one for high risk and one for high absolute value exposure. Any account that appears on either queue receives an owner.",
         ),
@@ -815,24 +1028,31 @@ def build_findings(m: ReportMetrics) -> list[dict]:
             "Require named approval and recorded rationale for discounts above 25%. Review top-quartile representatives monthly until exception value normalizes.",
         ),
         finding(
-            "Finding 15: Operating health deteriorated",
-            f"Average collection rate moved from {pct(m.first6_collection)} in the first six months to {pct(m.last6_collection)} in the last six. Engagement fell from {m.first6_engagement:.1f} to {m.last6_engagement:.1f}, and the active customer count moved from {m.active_first:.0f} to {m.active_last:.0f}.",
+            "Finding 15: Cash conversion improved while account health weakened",
+            f"Average collection rate moved from {pct(m.first6_collection)} in the first six months to {pct(m.last6_collection)} in the last six, a {pp(m.collection_delta_pp)} improvement. That is not the whole story. Engagement fell {abs(m.engagement_delta):.1f} points, and the active customer count fell by {abs(m.active_delta):.0f} accounts ({pct(abs(m.active_delta_pct))}).",
             "15_before_vs_after_operating_health.png",
-            "Escalate when collection, engagement, and active customer count deteriorate together. The combined movement is stronger evidence than any single metric.",
+            "Do not let a better collection rate mask a smaller, colder book of business. Finance is stabilizing cash conversion, but Customer Success still needs to address engagement decay and account attrition.",
         ),
         finding(
             f"Finding 16: {m.hotspot_segment} {m.hotspot_region} is the true hotspot",
-            f"The segment-region view is where scale and intensity actually coincide. {m.hotspot_segment} {m.hotspot_region} carries {money(m.hotspot_at_risk, exact=True)} of scored risk at a {pct(m.hotspot_rate)} rate — the highest of any segment-region combination, and {m.hotspot_at_risk / m.runner_up_at_risk:.1f} times the size of the next-largest cell, {m.runner_up_segment} {m.runner_up_region} at {money(m.runner_up_at_risk, exact=True)}.",
+            f"The segment-region view is where scale and intensity actually coincide. {m.hotspot_segment} {m.hotspot_region} carries {money(m.hotspot_at_risk, exact=True)} of scored risk at a {pct(m.hotspot_rate)} rate, the highest of any segment-region combination. It is {m.hotspot_at_risk / m.runner_up_at_risk:.1f} times the size of the next-largest cell, {m.runner_up_segment} {m.runner_up_region} at {money(m.runner_up_at_risk, exact=True)}.",
             "16_segment_region_risk_heatmap.png",
             f"Create a dedicated {m.hotspot_segment} {m.hotspot_region} recovery workstream with its own executive sponsor. Splitting this exposure across generic regional and segment forums will dilute accountability for the one cell that actually concentrates it.",
         ),
     ]
 
 
-def add_text_page(pdf: PdfReport, title: str, paragraphs: list[str]) -> None:
-    y = pdf.new_page(title)
-    for para in paragraphs:
+def add_text_page(pdf: PdfReport, title: str, paragraphs: list[str], section: str | None = None) -> None:
+    # The last paragraph is set as a pull-quote callout, anchored near the
+    # bottom of the page, rather than left as one more line of body copy.
+    # It gives every text-only page a deliberate closing note instead of
+    # trailing into blank space, using content the page already has.
+    y = pdf.new_page(title, section=section)
+    body_paragraphs = paragraphs[:-1] if len(paragraphs) > 1 else paragraphs
+    for para in body_paragraphs:
         y = pdf.paragraph(para, y)
+    if len(paragraphs) > 1:
+        pdf.callout(paragraphs[-1], y)
     pdf.finish_page()
 
 
@@ -844,11 +1064,12 @@ def add_table_page(
     widths: list[float] | None,
     note: str | None = None,
     font_size: float = 8.2,
+    section: str | None = None,
 ) -> None:
-    y = pdf.new_page(title, subtitle)
+    y = pdf.new_page(title, subtitle, section=section)
     y = pdf.table(rows, y, widths=widths, font_size=font_size)
-    if note:
-        pdf.paragraph(note, y, size=9.5)
+    if note and y > CALLOUT_MIN_GAP + BOTTOM:
+        pdf.callout(note, y)
     pdf.finish_page()
 
 
@@ -862,38 +1083,37 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
     pdf = PdfReport(output_path, metrics)
     pdf.cover()
 
-    toc = [
-        ["Section", "Page"],
-        ["Executive summary", "3"],
-        ["Context, scope, and analytical framework", "6"],
-        ["Key findings with visual evidence", "11"],
-        ["Risks, caveats, and control implications", "27"],
-        ["Recommendations and action priorities", "30"],
-        ["Further questions", "36"],
-        ["Appendix", "38"],
+    toc_entries = [
+        ("Executive summary", "3"),
+        ("Context, scope, and analytical framework", "6"),
+        ("Key findings with visual evidence", "11"),
+        ("Risks, caveats, and control implications", "27"),
+        ("Recommendations and action priorities", "30"),
+        ("Further questions", "36"),
+        ("Appendix", "38"),
     ]
-    add_table_page(
-        pdf,
-        "Table of contents",
-        "",
-        toc,
-        [BODY_W * 0.82, BODY_W * 0.18],
+    y = pdf.new_page("Table of contents")
+    y = pdf.toc(toc_entries, y)
+    pdf.paragraph(
         "The report is structured around the decisions management needs to make: quantify leakage, identify its causes, locate concentrated exposure, and define an operating response.",
+        y,
+        size=9.8,
     )
+    pdf.finish_page()
 
     add_text_page(pdf, "Executive summary", [
         f"The business contracted {money(metrics.total_contracted)} over the 24-month period and collected {money(metrics.total_collected)}. The resulting {money(metrics.total_leakage)} gap equals {pct(metrics.leakage_pct)} of contracted revenue. The issue is not one exceptional account or a single month; it is a recurring operating-control problem across the revenue lifecycle.",
-        f"Collections are the first control priority. {money(metrics.collection_leakage)} was lost after billing, compared with {money(metrics.discount_leakage)} lost before billing. Payment risk also contributes {pct(metrics.payment_driver_share)} of weighted composite risk, so the cash evidence and scorecard evidence point to the same intervention area.",
-        f"The scored model identifies {money(metrics.total_at_risk)} of ARR exposure, equal to {pct(metrics.at_risk_pct)} of ARR. There are {metrics.high_critical} high and critical accounts, and the top 20 accounts represent {pct(metrics.top20_risk_pct)} of scored revenue at risk. This is large enough to matter but concentrated enough to manage through named account ownership.",
-        "The operating answer is not a more complex model. The next step is a management system: account-level ownership, collections root-cause coding, discount exception governance, weekly movement reporting, and a monthly forum that converts risk signals into decisions.",
-    ])
+        f"Collections are the first control priority. {money(metrics.collection_leakage)} was lost after billing, compared with {money(metrics.discount_leakage)} lost before billing. Payment risk also contributes {pct(metrics.payment_driver_share)} of weighted composite risk, and failed or pending invoices explain {pct(metrics.failed_pending_gap_share)} of the collection gap.",
+        f"The scored model identifies {money(metrics.total_at_risk)} of ARR exposure, equal to {pct(metrics.at_risk_pct)} of ARR. There are {metrics.high_critical} high and critical accounts, but the top 20 account queue is the sharper management unit: it contains {money(metrics.top20_at_risk, exact=True)} of scored risk. A second queue is also needed for {metrics.high_value_medium_accounts} high-value medium-risk accounts worth {money(metrics.high_value_medium_at_risk, exact=True)}.",
+        "The answer is operating discipline, not a bigger dashboard. The next management cycle should assign owners, code collection root causes, govern discount exceptions, track score migration, and close every account action with a value outcome.",
+    ], section="Executive summary")
 
     priority_rows = [
         ["Priority", "Evidence", "Required decision"],
-        ["1. Recover collections", f"{money(metrics.collection_leakage)} collection gap; {metrics.under80_accounts} accounts below 80% collection.", "Approve a 90-day collections recovery plan with named account owners and weekly disposition tracking."],
-        ["2. Protect high-value accounts", f"Top 20 accounts hold {pct(metrics.top20_risk_pct)} of scored risk.", "Assign executive sponsors and account-specific retention or recovery actions."],
+        ["1. Recover collections", f"{money(metrics.collection_leakage)} collection gap; {metrics.under80_accounts} accounts below 80% collection.", "Approve a 90-day collections sprint with owner, root cause, disposition, and recovery date for every account."],
+        ["2. Protect high-value accounts", f"Top 20 hold {money(metrics.top20_at_risk, exact=True)} of scored risk; high-value medium-risk adds {money(metrics.high_value_medium_at_risk, exact=True)}.", "Assign executive sponsors to both queues and review movement weekly until no account is unowned."],
         ["3. Tighten discounts", f"{money(metrics.discount_leakage)} discount leakage; {metrics.excessive_discount_accounts} accounts exceeded 25%.", "Set approval thresholds, expiry rules, and monthly rep-level exception reviews."],
-        ["4. Rebuild leading indicators", f"Engagement fell from {metrics.first6_engagement:.1f} to {metrics.last6_engagement:.1f}.", "Make engagement deterioration and risk migration part of weekly account management."],
+        ["4. Rebuild leading indicators", f"Engagement fell {abs(metrics.engagement_delta):.1f} points while active customers fell {pct(abs(metrics.active_delta_pct))}.", "Make engagement decay, account attrition, and risk migration part of weekly account management."],
     ]
     add_table_page(pdf, "Executive summary: decision priorities", "", priority_rows, [90, 220, 230], "The principal risk is execution. The dataset already distinguishes payment, deterioration, churn, and discount risk; management must convert that signal into owned work.")
 
@@ -903,15 +1123,16 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         ["Base collections recovery", "Recover 20% of observed collection gap", money(metrics.collection_leakage * 0.20, exact=True)],
         ["Stretch collections recovery", "Recover 30% of observed collection gap", money(metrics.collection_leakage * 0.30, exact=True)],
         ["Discount leakage reduction", "Avoid 25% of observed discount leakage", money(metrics.discount_leakage * 0.25, exact=True)],
-        ["Top-20 account protection", f"Apply focused actions to {pct(metrics.top20_risk_pct)} of scored ARR exposure", money(metrics.total_at_risk * metrics.top20_risk_pct / 100, exact=True)],
+        ["First-cycle recovery case", "Base collections recovery plus 25% discount-leakage reduction", money(metrics.collection_leakage * 0.20 + metrics.discount_leakage * 0.25, exact=True)],
+        ["Top-20 account protection", f"Apply focused actions to {pct(metrics.top20_risk_pct)} of scored ARR exposure", money(metrics.top20_at_risk, exact=True)],
     ]
     add_table_page(pdf, "Executive value case", "Illustrative sizing, not a forecast", scenario_rows, [145, 235, 160], "The value case separates realized leakage recovery from prospective risk protection. Recovery targets should be baselined after one clean management cycle.")
 
     add_text_page(pdf, "Context and objectives", [
         "Revenue leakage is the difference between commercial value the business expects to earn and the cash it ultimately realizes. In this project, leakage emerges through discounting before billing and through payment failures after billing. Customer deterioration and silent churn are forward-looking risk signals because they increase the probability that current ARR will not be retained.",
-        "The analysis answers four management questions: how large is leakage, which mechanisms explain it, where is risk concentrated, and which operating actions should be taken first. The report is written for executives, Finance, Revenue Operations, Sales, Customer Success, and technical reviewers who need transparent definitions and practical actionability.",
+        "The analysis answers four management questions: how large is leakage, which mechanisms explain it, where is risk concentrated, and which operating actions should be taken first. The report is written for executives, Finance, Revenue Operations, Sales, Customer Success, and technical reviewers who need transparent definitions and practical decisions.",
         f"The population comprises {len(metrics.customers):,} B2B SaaS customers, {len(metrics.revenue):,} customer-month revenue records, and {len(metrics.usage):,} customer-month-feature usage records. The observation window covers January 2024 through December 2025.",
-    ])
+    ], section="Context, scope & framework")
 
     data_rows = [
         ["Dataset", "Rows", "Unit of observation", "Primary use"],
@@ -954,12 +1175,17 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
     ]
     add_table_page(pdf, "Analytical framework", "Revenue lifecycle control model", framework_rows, [115, 175, 135, 115], "The framework prevents a common error: treating all leakage as one undifferentiated number. Each mechanism requires a different operating response.")
 
-    for item in build_findings(metrics):
-        y = pdf.new_page(item["title"])
+    for i, item in enumerate(build_findings(metrics)):
+        y = pdf.new_page(item["title"], section="Key findings" if i == 0 else None)
         y = pdf.paragraph(item["body"], y)
         if item["chart"]:
-            y = pdf.image(item["chart"], y, height=item["chart_height"])
-        pdf.note("What this changes", item["note"], y)
+            # Size the chart to fill the space down to the callout anchor
+            # instead of a fixed height, so the exhibit is the visual hero
+            # of the page rather than one more compact element stacked
+            # above a lot of unused space.
+            chart_height = max(280, min(420, y - CALLOUT_ANCHOR_Y - 22))
+            y = pdf.image(item["chart"], y, height=chart_height)
+        pdf.callout(item["note"], y, label="What this changes")
         pdf.finish_page()
 
     add_text_page(pdf, "Risks, limitations, and caveats", [
@@ -967,7 +1193,7 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         "Score weights are judgement-based. The composite score ranks observable risk signals but does not estimate causal impact or calibrated probability of churn. Before operational deployment, weights should be back-tested against realized churn, cash recovery, renewal outcomes, and intervention history.",
         "The analysis is point-in-time. Without recurring score snapshots, the report cannot distinguish a steadily improving medium-risk account from a rapidly deteriorating one that happens to remain below the high-risk threshold. Migration analysis should be added before the scorecard becomes a management KPI.",
         "External context is absent. Credit, contract terms, support tickets, CRM activity, renewal dates, implementation milestones, and macro indicators can materially change interpretation. The current model should be treated as a strong internal signal, not the complete customer truth.",
-    ])
+    ], section="Risks & control implications")
 
     risk_rows = [
         ["Operational risk", "How it can distort management action", "Safeguard"],
@@ -977,7 +1203,7 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         ["Queue overload", "Medium-risk accounts may flood high-risk queues if monitoring is manual.", "Automate medium-band monitoring and escalate only by movement, value, or repeated exception."],
         ["False precision", "Synthetic or uncalibrated history can create overly exact targets.", "Set targets after one clean baseline cycle."],
     ]
-    add_table_page(pdf, "Operational risks and safeguards", "", risk_rows, [110, 230, 200])
+    add_table_page(pdf, "Operational risks and safeguards", "", risk_rows, [110, 230, 200], "Every safeguard exists to prevent the fix from creating a new failure mode.")
 
     add_text_page(pdf, "Control implications", [
         "The control environment should be built around decision rights, not reporting volume. Revenue leadership owns the total leakage outcome. Finance owns collection controls and realized cash recovery. Sales leadership owns discount governance. Customer Success owns engagement deterioration and retention actions. BI owns metric definitions and reconciliation.",
@@ -987,16 +1213,24 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
 
     rec_rows = [
         ["Action", "Owner", "Measure of completion"],
-        ["Create a top-20 recovery queue with executive sponsors.", "Revenue leadership", "All top-20 accounts have an owner, action, value target, and next review date."],
+        ["Create top-20 and high-value medium-risk queues.", "Revenue leadership", "Every account in both queues has an owner, action, value target, and next review date."],
         ["Launch collections sprint for accounts below 80% collection.", "Finance", "Every account has a root-cause code and recovery disposition."],
         ["Introduce approval for discounts above 25%.", "Sales leadership", "100% of new exceptions include approver, reason, and expiry."],
         ["Publish a weekly contracted-to-collected control pack.", "BI and Finance", "Metrics reconcile to source data and show movement by owner."],
     ]
-    add_table_page(pdf, "Recommendations and action priorities", "First 30 days: establish control and ownership", rec_rows, [220, 110, 210], "The first month should focus on operating discipline rather than model sophistication. The business already has enough signal to act.")
+    add_table_page(
+        pdf,
+        "Recommendations and action priorities",
+        "First 30 days: establish control and ownership",
+        rec_rows,
+        [220, 110, 210],
+        "The first month should focus on operating discipline rather than model sophistication. The business already has enough signal to act.",
+        section="Recommendations",
+    )
 
     rec2_rows = [
         ["Action", "Design requirement", "Target outcome"],
-        ["Account risk reviews", "Review high-risk accounts weekly and high-value medium-risk accounts monthly.", "Reduce unowned high-value exposure to zero."],
+        ["Account risk reviews", f"Review high-risk accounts weekly and the {metrics.high_value_medium_accounts} high-value medium-risk accounts monthly.", "Reduce unowned high-value exposure to zero."],
         ["Collections segmentation", "Separate disputes, process failures, credit risk, and customer distress.", "Improve collection rate and shorten time to resolution."],
         ["Discount governance", "Track requested, approved, and realized discount by representative and deal type.", "Reduce preventable discount leakage without slowing strategic deals."],
         ["Score migration", "Store monthly score snapshots and monitor tier movement.", "Detect deterioration before accounts enter the high-risk queue."],
@@ -1010,14 +1244,14 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         ["Integrated customer context", "Join support, CRM, implementation, and contract data where lawful and available.", "Reduce false positives and improve intervention design."],
         ["Intervention measurement", "Track targeted exposure, action taken, owner, timing, and realized outcome.", "Calculate yield by workstream and stop low-return actions."],
     ]
-    add_table_page(pdf, "Days 91 to 180: mature the control model", "", rec3_rows, [135, 255, 150])
+    add_table_page(pdf, "Days 91 to 180: mature the control model", "", rec3_rows, [135, 255, 150], "By month six, prioritization should run on evidence, not judgment alone.")
 
     kpi_rows = [
         ["KPI", "Definition", "Cadence", "Decision use"],
         ["Total leakage rate", "(Contracted - collected) / contracted", "Monthly", "Overall control effectiveness"],
         ["Collection recovery", "Cash recovered from targeted overdue accounts", "Weekly", "Collections sprint progress"],
         ["Discount exception value", "Contract value lost through approved exceptions", "Weekly", "Pricing governance"],
-        ["High-value exposure", "Revenue at risk in top-value account queue", "Weekly", "Executive intervention"],
+        ["High-value exposure", "Revenue at risk in top-20 and high-value medium-risk queues", "Weekly", "Executive intervention"],
         ["Risk migration", "Accounts moving up or down risk tiers", "Monthly", "Leading indicator quality"],
         ["Intervention yield", "Recovered or retained value / targeted exposure", "Monthly", "Program effectiveness"],
     ]
@@ -1031,7 +1265,7 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         ["Customer health", "Customer Success", "Engagement recovery, QBR actions, renewal-risk management."],
         ["Metrics and data", "BI / Analytics", "Definitions, data reconciliation, score refresh, dashboard and report integrity."],
     ]
-    add_table_page(pdf, "Decision rights and RACI", "", raci_rows, [140, 130, 270])
+    add_table_page(pdf, "Decision rights and RACI", "", raci_rows, [140, 130, 270], "One accountable owner per workstream: shared ownership is how leakage becomes permanent.")
 
     forum_rows = [
         ["Forum", "Frequency", "Required decisions"],
@@ -1046,7 +1280,7 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         "Which discounts are strategic and which are avoidable leakage? Discount value alone is not enough. The next pass should distinguish approved land-and-expand pricing, renewal concessions, rep behavior, and unmanaged exception drift.",
         "Which customer-health signals actually predict future loss? Engagement deterioration is useful, but it should be tested against realized churn, renewal outcomes, contraction, and recovery success before it becomes a hard escalation rule.",
         "Where is intervention yield highest? The report sizes exposure, not treatment effect. Management should track owner, action, timing, and outcome so future cycles can fund the actions that actually recover or protect revenue.",
-    ])
+    ], section="Further questions")
 
     add_text_page(pdf, "Implementation path to production", [
         "A production version should start with the current metric contract and add data controls before adding model complexity. Priority controls are schema checks, freshness checks, duplicate detection, reconciliation between billing and accounting systems, and ownership of every manual override.",
@@ -1066,7 +1300,7 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
         ["High and critical accounts", str(metrics.high_critical)],
         ["Top 20 share of risk", pct(metrics.top20_risk_pct)],
     ]
-    add_table_page(pdf, "Appendix A: headline metrics", "", appendix_metrics, [260, 280])
+    add_table_page(pdf, "Appendix A: headline metrics", "", appendix_metrics, [260, 280], "Every figure in this appendix is reproduced, not restated, from the tables in Appendices B through H.", section="Appendix")
 
     seg = metrics.scorecard.groupby("segment").agg(
         customers=("customer_id", "count"),
@@ -1088,7 +1322,7 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
     reg_rows = [["Region", "Customers", "ARR", "Revenue at risk", "Risk rate"]]
     for _, r in reg.sort_values("risk_rate", ascending=False).iterrows():
         reg_rows.append([r["region"], f"{int(r['customers']):,}", money(r["arr"]), money(r["at_risk"]), pct(r["risk_rate"])])
-    add_table_page(pdf, "Appendix C: regional summary", "", reg_rows, [135, 85, 120, 120, 80])
+    add_table_page(pdf, "Appendix C: regional summary", "", reg_rows, [135, 85, 120, 120, 80], f"Risk rate is revenue at risk as a share of each region's ARR; {metrics.top_region} leads at {pct(metrics.top_region_rate)}.")
 
     ps = metrics.revenue.groupby("payment_status").agg(
         records=("customer_id", "count"),
@@ -1100,7 +1334,14 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
     ps_rows = [["Payment status", "Records", "Billed", "Collected", "Gap", "Collection rate"]]
     for _, r in ps.sort_values("gap", ascending=False).iterrows():
         ps_rows.append([r["payment_status"], f"{int(r['records']):,}", money(r["billed"]), money(r["collected"], exact=r["collected"] < 1000), money(r["gap"], exact=r["gap"] < 1000), pct(r["collection_rate"])])
-    add_table_page(pdf, "Appendix D: payment status economics", "", ps_rows, [100, 65, 95, 95, 95, 90])
+    unresolved = ps.loc[ps["collection_rate"].round(1) == 0, "payment_status"].tolist()
+    partial_rate = ps.loc[ps["payment_status"] == "partial", "collection_rate"].iloc[0]
+    partial_sentence = f"partial payments recover {pct(partial_rate)} of billed value."
+    if unresolved:
+        note_text = f"{' and '.join(unresolved).capitalize()} invoices show 0% collected to date because they remain unresolved; {partial_sentence}"
+    else:
+        note_text = partial_sentence.capitalize()
+    add_table_page(pdf, "Appendix D: payment status economics", "", ps_rows, [100, 65, 95, 95, 95, 90], note_text)
 
     top = metrics.scorecard.sort_values("revenue_at_risk", ascending=False).head(25)
     top_rows = [["Customer", "Segment", "Region", "Risk tier", "Score", "Revenue at risk"]]
@@ -1112,13 +1353,14 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
     rep_rows = [["Sales rep", "Avg discount", "Max discount", "Discount impact"]]
     for _, r in rep.iterrows():
         rep_rows.append([r["sales_rep"], pct(r["avg_discount"]), pct(r["max_discount"], 0), money(r["discount_revenue_impact"], exact=True)])
-    add_table_page(pdf, "Appendix F: sales rep discount exposure", "", rep_rows, [150, 130, 130, 130])
+    add_table_page(pdf, "Appendix F: sales rep discount exposure", "", rep_rows, [150, 130, 130, 130], f"{rep.iloc[0]['sales_rep']} accounts for the largest single discount impact, at {money(rep.iloc[0]['discount_revenue_impact'], exact=True)}.")
 
     monthly = monthly_metrics(metrics.revenue)
+    last12 = monthly.tail(12)
     monthly_rows = [["Month", "Contracted", "Collected", "Leakage rate", "Collection rate", "Avg engagement"]]
-    for _, r in monthly.tail(12).iterrows():
+    for _, r in last12.iterrows():
         monthly_rows.append([r["month"].strftime("%b %Y"), money(r["contracted"]), money(r["collected"]), pct(r["total_leakage_rate"]), pct(r["collection_rate"]), f"{r['avg_engagement']:.1f}"])
-    add_table_page(pdf, "Appendix G: latest 12-month operating trend", "", monthly_rows, [75, 95, 95, 95, 95, 85], font_size=7.6)
+    add_table_page(pdf, "Appendix G: latest 12-month operating trend", "", monthly_rows, [75, 95, 95, 95, 95, 85], f"Leakage rate over this window ranged from {pct(last12['total_leakage_rate'].min())} to {pct(last12['total_leakage_rate'].max())}, with no sustained improving trend.", font_size=7.6)
 
     calc_rows = [
         ["Calculation", "Formula"],
