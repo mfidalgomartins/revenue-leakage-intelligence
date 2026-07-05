@@ -41,3 +41,9 @@ jobs:
           test -s dashboard/executive_dashboard.html
           test -s outputs/reports/revenue_leakage_intelligence_report.pdf
           test -s docs/revenue_leakage_intelligence_report.pdf
+      - name: Run optional follow-up scripts
+        run: |
+          python scripts/explore_data.py
+          python scripts/run_analysis.py
+      - name: Execute the analysis notebook
+        run: python -m nbconvert --to notebook --execute --output /tmp/analysis_executed.ipynb notebooks/analysis.ipynb

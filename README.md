@@ -33,7 +33,7 @@ All figures above are produced deterministically by `scripts/run_pipeline.py` (t
 - Reconciles contracted, billed, and collected revenue.
 - Scores silent churn, deterioration, discount, and payment risk at customer level.
 - Produces a prioritized account scorecard, seven analytical charts, validation reports, an interactive executive dashboard, and a multi-page executive PDF.
-- Runs automated data-quality and analytical-integrity checks inside the pipeline, plus `pytest` unit tests with a 95% coverage gate, `ruff` linting, and a `pip-audit` dependency scan in CI.
+- Runs automated data-quality and analytical-integrity checks inside the pipeline, plus `pytest` unit tests with a 95% coverage gate, `ruff` linting, and a `pip-audit` dependency scan in CI. CI also executes `scripts/explore_data.py`, `scripts/run_analysis.py`, and `notebooks/analysis.ipynb` end-to-end, so a broken optional script or notebook cell fails the build instead of going unnoticed.
 
 ## Run Locally
 

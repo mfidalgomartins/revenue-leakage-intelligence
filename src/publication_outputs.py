@@ -1155,13 +1155,21 @@ def build_report(output_path: Path | None = None, copy_to_docs: bool = True) -> 
     ]
     add_table_page(pdf, "Revenue and risk definitions", "", definition_rows, [130, 210, 200], "The report keeps realized leakage separate from prospective exposure. This prevents overstating recovery as if every risk dollar were expected loss.")
 
+    out_of_range_engagement = int(
+        ((metrics.revenue["engagement_score"] < 0) | (metrics.revenue["engagement_score"] > 100)).sum()
+    )
+    engagement_result = (
+        "Pass"
+        if out_of_range_engagement == 0
+        else f"Fail: {out_of_range_engagement} value(s) out of range."
+    )
     validation_rows = [
         ["Validation area", "Control", "Result"],
         ["Revenue funnel", "Contracted minus discount and collection leakage reconciles to collected revenue.", "Pass"],
         ["Date coverage", "Monthly revenue records span January 2024 to December 2025 without missing calendar months.", "Pass"],
         ["Score bounds", "Risk scores and composite scores remain inside expected bounds.", "Pass"],
         ["Exposure cap", "Revenue at risk does not exceed annual contract value.", "Pass"],
-        ["Known data issue", "One engagement observation exceeds the intended 0-100 scale.", "Immaterial; clamp in future generation runs."],
+        ["Engagement scale", "engagement_score stays within the intended 0-100 range for every customer-month record.", engagement_result],
         ["Structural nulls", "Exited customers may not have recent engagement values.", "Expected; avoid treating as missing-at-random."],
     ]
     add_table_page(pdf, "Validation and quality controls", "", validation_rows, [125, 285, 130], "The largest interpretive risk is treating revenue at risk as expected loss. It is a weighted exposure measure used to prioritize attention.")

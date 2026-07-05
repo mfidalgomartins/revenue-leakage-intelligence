@@ -491,7 +491,19 @@ out("""
 
 
 section("RECOMMENDED FOLLOW-UP ANALYSES")
-out("""
+_engagement_oor = int(((revenue["engagement_score"] < 0) | (revenue["engagement_score"] > 100)).sum())
+_failed_with_collection = int(((revenue["payment_status"] == "failed") & (revenue["mrr_collected"] > 0)).sum())
+_engagement_why = (
+    f"{_engagement_oor} value(s) fall outside 0-100 in the current dataset."
+    if _engagement_oor
+    else "No values currently fall outside 0-100; re-check after any generator change."
+)
+_payment_why = (
+    f"{_failed_with_collection} 'failed' row(s) currently show collected revenue > 0."
+    if _failed_with_collection
+    else "No 'failed' rows currently show collected revenue > 0; re-check after any generator change."
+)
+out(f"""
   HIGH PRIORITY:
     1. Cohort retention curves — plot retention by onboard quarter
        Why: validates whether churn patterns vary by vintage
@@ -528,11 +540,11 @@ out("""
 
   VALIDATION FOLLOW-UPS:
     9. Engagement score calibration — compare scores across segments
-       Why: engagement > 100 found (42 values at 0, some > 100)
+       Why: {_engagement_why}
        Action: clip or normalize, document acceptable range
 
    10. Payment status → collection consistency audit
-       Why: potential for failed/pending payments with non-zero collection
+       Why: {_payment_why}
        Action: tighten data generation or add business rules
 """)
 

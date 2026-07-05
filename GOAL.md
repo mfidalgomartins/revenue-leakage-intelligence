@@ -280,3 +280,97 @@ one exhibit per page. What made it read as generated rather than designed
 was print-craft default-ism: one typeface for everything, pages sized to a
 canvas rather than their content, and tables that were laid out, not
 typeset. Every one of those defaults is now a deliberate choice.
+
+## Cleanup and consolidation pass (2026-07-06)
+
+A follow-up goal ("Perform a complete cleanup and consolidation of the
+repository") asked for a structural audit distinct from the content/design
+work above: dead files, duplicated logic between `src/` and the standalone
+scripts, and whether the notebook still holds up.
+
+### Dead structure removed
+
+- 8 empty, unreferenced leftover directories under `src/` (`analysis/`,
+  `anomaly_detection/`, `features/`, `ingestion/`, `processing/`,
+  `scoring/`, `utils/`, `validation/`) — scaffolding from before the project
+  consolidated into its current flat `src/` layout, dated March, zero
+  references anywhere, not trackable by git anyway (empty dirs aren't
+  tracked) but real clutter on disk.
+- `dashboard/index.html` (864KB) — a pre-redesign legacy dashboard build,
+  already gitignored and superseded by `executive_dashboard.html`.
+- `.publication_assets/chart.umd.min.js` (205KB) — an orphaned Chart.js
+  bundle with zero references anywhere in the codebase; already gitignored.
+- `.cache/matplotlib/` was checked and left alone — it's matplotlib's own
+  disposable font-list cache, correctly gitignored, regenerates on its own.
+
+### Real correctness bugs found during the audit
+
+The same "hardcoded narrative disconnected from live computation" bug class
+fixed twice already in `publication_outputs.py` turned out to be more
+widespread than those two passes had reached:
+
+1. **`src/publication_outputs.py`'s validation table** claimed "One
+   engagement observation exceeds the intended 0-100 scale" as a live
+   finding. The generator (`src/data_generator.py`) already clamps
+   engagement to `[0, 100]` on every branch — the current data has zero
+   out-of-range values. Replaced the hardcoded claim with a live check
+   (`out_of_range_engagement = ...`) that renders Pass/Fail from the actual
+   data, matching the pattern every other row in that table already used.
+2. **`scripts/explore_data.py`** had a fully hardcoded "RECOMMENDED
+   FOLLOW-UP ANALYSES" section (never an f-string) asserting "engagement > 100
+   found (42 values at 0, some > 100)" — both figures wrong against current
+   data (0 out-of-range, 40 zeros). Converted to compute both checks live
+   from the already-loaded `revenue` DataFrame.
+3. **`notebooks/analysis.ipynb`** had the same bug in three places, none
+   previously caught because nothing in CI ever executed the notebook:
+   - A chart titled *"Collection Rate Shows Structural Decline"* — the real
+     trend is a +2.2pp improvement (84.1% → 86.3%), not a decline.
+     Retitled to match the actual direction.
+   - The "Executive Summary" markdown cell was static prose with the
+     pipeline's pre-determinism numbers ($6.0M/18.2%/$4.2M/21.7%, "67 fewer
+     customers", stale cohort counts) baked in, next to code cells that
+     compute the real, current numbers a few cells above it. Converted the
+     entire cell from static markdown into a code cell that renders a
+     dynamic summary from variables the notebook itself already computes
+     (`total_leak`, `total_risk`, `cohort1-4`, `first_6`/`last_6`, etc.), so
+     it cannot drift from the notebook's own analysis again.
+   - A "Publication-Quality Visualization Pack" section referenced 10 chart
+     files in `outputs/charts/publication/` — a directory that has never
+     existed anywhere in this repo. The cell silently printed "⚠ Not found"
+     ten times on every run (no exception, so `nbconvert --execute` reported
+     success while doing nothing useful). Repointed at the real
+     `outputs/graphs/` directory the pipeline actually produces, and made
+     the cell scan the directory and title charts from their filenames
+     rather than hardcode a list that can go stale again.
+
+### CI gap that let all of this go unnoticed
+
+`scripts/explore_data.py`, `scripts/run_analysis.py`, and
+`notebooks/analysis.ipynb` were never executed by CI — only
+`python -m compileall` touched them, which catches syntax errors, not wrong
+output or silently-swallowed missing-file warnings. Added `nbconvert`,
+`nbclient`, and `ipykernel` to `requirements.txt` and three new CI steps:
+run both scripts and execute the notebook end-to-end, right after the main
+pipeline build they depend on. A regression in any of them now fails the
+build instead of sitting undetected.
+
+### Verification
+
+- Ran both standalone scripts and the notebook (via `nbconvert --execute`)
+  locally after every fix, and inspected the actual rendered output (not
+  just exit codes) to confirm the corrected numbers and the previously-
+  broken chart-pack section now render real content.
+- Ran the exact 8-step CI command sequence locally end to end before
+  committing.
+- `pytest`: 40 passed, 97% coverage (95% gate) — unaffected by the cleanup.
+- Rebuild determinism re-confirmed: PDF byte-identical across two
+  consecutive `run_pipeline.py` runs after the validation-table fix.
+- `pip-audit`: no known vulnerabilities with the three new notebook
+  dependencies added.
+
+### Cleanup and consolidation: done
+
+The repository's only remaining "extra" surfaces (the two optional scripts
+and the notebook) are no longer silently exempt from verification, and no
+longer contradict the numbers the main pipeline actually produces. Nothing
+in the tree is unreferenced, unexecuted, or unaccounted for.
