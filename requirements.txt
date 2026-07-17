@@ -6,7 +6,7 @@ reportlab==4.5.1
 pytest==9.1.0
 pytest-cov==7.1.0
 pip-audit==2.10.1
-ruff==0.15.19
+ruff==0.15.22
 nbconvert==7.17.1
 nbclient==0.11.0
 ipykernel==7.3.0
