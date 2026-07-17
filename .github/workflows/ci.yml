@@ -14,12 +14,15 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
@@ -27,7 +30,9 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r requirements.txt
       - name: Lint (ruff)
-        run: python -m ruff check src scripts tests
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
       - name: Dependency audit
         run: python -m pip_audit -r requirements.txt
       - name: Unit tests + coverage gate
@@ -39,11 +44,21 @@ jobs:
       - name: Assert tracked artifacts were produced
         run: |
           test -s dashboard/executive_dashboard.html
+          test -s docs/dashboard-preview.png
+          test -s data/processed/risk_snapshots.csv
+          test -s data/processed/intervention_ledger.csv
+          test -s outputs/reports/model_calibration.json
+          test -s outputs/reports/observability_report.json
+          test -s outputs/reports/intervention_metrics.json
+          test -s outputs/reports/warehouse_evidence.json
           test -s outputs/reports/revenue_leakage_intelligence_report.pdf
-          test -s docs/revenue_leakage_intelligence_report.pdf
-      - name: Run optional follow-up scripts
+          test -s outputs/reports/pipeline_manifest.json
+          test -s outputs/warehouse/revenue_leakage.db
+      - name: Verify tracked artifacts are current and deterministic
         run: |
-          python scripts/explore_data.py
-          python scripts/run_analysis.py
+          sha256sum dashboard/executive_dashboard.html outputs/reports/revenue_leakage_intelligence_report.pdf outputs/reports/pipeline_manifest.json outputs/warehouse/revenue_leakage.db > /tmp/artifacts.sha256
+          python scripts/run_pipeline.py > /tmp/second-build.log
+          sha256sum --check /tmp/artifacts.sha256
+          git diff --exit-code -- dashboard/executive_dashboard.html outputs/reports/revenue_leakage_intelligence_report.pdf
       - name: Execute the analysis notebook
         run: python -m nbconvert --to notebook --execute --output /tmp/analysis_executed.ipynb notebooks/analysis.ipynb

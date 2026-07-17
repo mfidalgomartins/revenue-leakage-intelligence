@@ -1,6 +1,7 @@
 """
 Runtime utilities for consistent local execution.
 """
+
 import os
 from pathlib import Path
 
@@ -17,4 +18,3 @@ def configure_runtime(project_root):
     mpl_config = os.environ.get("MPLCONFIGDIR")
     if not mpl_config:
         os.environ["MPLCONFIGDIR"] = str(cache_dir)
-

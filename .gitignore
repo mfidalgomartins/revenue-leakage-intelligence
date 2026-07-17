@@ -44,6 +44,8 @@ data/processed/**
 
 # Generated outputs (keep folders only)
 outputs/**
+!outputs/reports/
+!outputs/reports/revenue_leakage_intelligence_report.pdf
 
 # Dashboards: keep only executive version
 dashboard/*.html

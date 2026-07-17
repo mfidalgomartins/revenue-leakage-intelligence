@@ -2,6 +2,7 @@
 Visualization Module
 Professional charts for revenue leakage analysis.
 """
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -36,7 +37,7 @@ def save_chart(fig, path, dpi=150):
 
 def _relative_luminance(hex_color):
     h = hex_color.lstrip("#")
-    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
 
     def f(c):
         return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
@@ -63,65 +64,86 @@ def chart_revenue_trend(revenue_df, output_dir):
     """Monthly revenue trend: billed vs collected with gap."""
     df = revenue_df.copy()
     df["month"] = pd.to_datetime(df["month"])
-    monthly = df.groupby("month").agg(
-        billed=("mrr_billed", "sum"),
-        collected=("mrr_collected", "sum"),
-    ).reset_index()
+    monthly = (
+        df.groupby("month")
+        .agg(
+            billed=("mrr_billed", "sum"),
+            collected=("mrr_collected", "sum"),
+        )
+        .reset_index()
+    )
     monthly["gap"] = monthly["billed"] - monthly["collected"]
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    ax.fill_between(monthly["month"], monthly["billed"], monthly["collected"],
-                    alpha=0.3, color=COLORS["danger"], label="Collection Gap")
-    ax.plot(monthly["month"], monthly["billed"], color=COLORS["primary"],
-            linewidth=2.5, label="Billed MRR")
-    ax.plot(monthly["month"], monthly["collected"], color=COLORS["success"],
-            linewidth=2.5, label="Collected MRR")
+    ax.fill_between(
+        monthly["month"],
+        monthly["billed"],
+        monthly["collected"],
+        alpha=0.3,
+        color=COLORS["danger"],
+        label="Collection Gap",
+    )
+    ax.plot(monthly["month"], monthly["billed"], color=COLORS["primary"], linewidth=2.5, label="Billed MRR")
+    ax.plot(monthly["month"], monthly["collected"], color=COLORS["success"], linewidth=2.5, label="Collected MRR")
 
-    ax.set_title("Monthly Revenue Shows Growing Collection Gap",
-                 fontsize=14, fontweight="bold", pad=15)
+    ax.set_title("Monthly Revenue Shows Growing Collection Gap", fontsize=14, fontweight="bold", pad=15)
     ax.set_ylabel("Revenue ($)")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x/1000:.0f}K"))
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x / 1000:.0f}K"))
     ax.legend(loc="upper left")
     ax.spines[["top", "right"]].set_visible(False)
     save_chart(fig, os.path.join(output_dir, "01_revenue_trend.png"))
 
 
 def chart_leakage_waterfall(summary_metrics, output_dir):
-    """Waterfall showing where revenue leaks."""
-    categories = ["Total ARR", "Discount\nLeakage", "Collection\nGaps", "Silent\nChurn Risk", "Net Realized"]
-    total_arr = summary_metrics["total_arr"]
-    at_risk = summary_metrics["total_revenue_at_risk"]
+    """Waterfall reconciling contracted, billed, and collected revenue."""
+    categories = ["Contracted\nRevenue", "Discount\nLeakage", "Collection\nGap", "Collected\nRevenue"]
+    contracted = summary_metrics["total_contracted_revenue"]
+    discount_leakage = summary_metrics["discount_leakage"]
+    collection_gap = summary_metrics["collection_gap"]
+    collected = summary_metrics["total_collected_revenue"]
 
-    # Approximate breakdown
-    discount_leak = at_risk * 0.30
-    collection_leak = at_risk * 0.35
-    churn_leak = at_risk * 0.35
-    net = total_arr - at_risk
-
-    values = [total_arr, -discount_leak, -collection_leak, -churn_leak, net]
-    cumulative = [total_arr, total_arr - discount_leak,
-                  total_arr - discount_leak - collection_leak,
-                  total_arr - discount_leak - collection_leak - churn_leak, net]
+    values = [contracted, -discount_leakage, -collection_gap, collected]
+    billed = contracted - discount_leakage
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    bar_colors = [COLORS["primary"], COLORS["warning"], COLORS["danger"],
-                  COLORS["danger"], COLORS["success"]]
-    bottoms = [0, cumulative[1], cumulative[2], cumulative[3], 0]
+    bar_colors = [COLORS["primary"], COLORS["warning"], COLORS["danger"], COLORS["success"]]
+    bottoms = [0, billed, collected, 0]
 
-    bars = ax.bar(categories, [abs(v) for v in values], bottom=bottoms,
-                  color=bar_colors, width=0.6, edgecolor="white", linewidth=1.5)
+    bars = ax.bar(
+        categories,
+        [abs(v) for v in values],
+        bottom=bottoms,
+        color=bar_colors,
+        width=0.6,
+        edgecolor="white",
+        linewidth=1.5,
+    )
 
     # Add value labels
     for bar, val, fill in zip(bars, values, bar_colors, strict=True):
         height = bar.get_height()
         y = bar.get_y() + height / 2
-        label = f"${abs(val)/1e6:.1f}M" if abs(val) >= 1e6 else f"${abs(val)/1e3:.0f}K"
-        ax.text(bar.get_x() + bar.get_width() / 2, y, label,
-                ha="center", va="center", fontweight="bold", color=_label_color_for(fill), fontsize=11)
+        label = f"${abs(val) / 1e6:.1f}M" if abs(val) >= 1e6 else f"${abs(val) / 1e3:.0f}K"
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            y,
+            label,
+            ha="center",
+            va="center",
+            fontweight="bold",
+            color=_label_color_for(fill),
+            fontsize=11,
+        )
 
-    ax.set_title(f"Revenue Leakage Waterfall: ${at_risk/1e6:.1f}M at Risk ({summary_metrics['pct_revenue_at_risk']:.1f}% of ARR)",
-                 fontsize=14, fontweight="bold", pad=15)
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x/1e6:.1f}M"))
+    historical_gap = contracted - collected
+    gap_rate = historical_gap / contracted * 100 if contracted else 0
+    ax.set_title(
+        f"Historical Revenue Funnel: ${historical_gap / 1e6:.1f}M Gap ({gap_rate:.1f}% of Contracted)",
+        fontsize=14,
+        fontweight="bold",
+        pad=15,
+    )
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x / 1e6:.1f}M"))
     ax.spines[["top", "right"]].set_visible(False)
     save_chart(fig, os.path.join(output_dir, "02_leakage_waterfall.png"))
 
@@ -132,16 +154,37 @@ def chart_risk_distribution(scorecard, output_dir):
     order = ["Low", "Medium", "High", "Critical"]
     ct = ct.reindex(columns=[c for c in order if c in ct.columns], fill_value=0)
 
-    tier_colors = {"Low": COLORS["success"], "Medium": "#F1C40F",
-                   "High": COLORS["warning"], "Critical": COLORS["danger"]}
+    tier_colors = {
+        "Low": COLORS["success"],
+        "Medium": "#F1C40F",
+        "High": COLORS["warning"],
+        "Critical": COLORS["danger"],
+    }
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    ct.plot(kind="bar", stacked=True, ax=ax,
-            color=[tier_colors.get(c, COLORS["neutral"]) for c in ct.columns],
-            edgecolor="white", linewidth=0.5)
+    ct.plot(
+        kind="bar",
+        stacked=True,
+        ax=ax,
+        color=[tier_colors.get(c, COLORS["neutral"]) for c in ct.columns],
+        edgecolor="white",
+        linewidth=0.5,
+    )
 
-    ax.set_title("Enterprise Segment Has Highest Concentration of Critical Risk Customers",
-                 fontsize=14, fontweight="bold", pad=15)
+    priority_counts = (
+        scorecard.loc[scorecard["risk_tier"].isin(["High", "Critical"])]
+        .groupby("segment")
+        .size()
+        .sort_values(ascending=False)
+    )
+    lead_segment = priority_counts.index[0] if not priority_counts.empty else "No segment"
+    lead_count = int(priority_counts.iloc[0]) if not priority_counts.empty else 0
+    ax.set_title(
+        f"High and Critical Accounts by Segment — {lead_segment} Leads with {lead_count}",
+        fontsize=14,
+        fontweight="bold",
+        pad=15,
+    )
     ax.set_ylabel("Number of Customers")
     ax.set_xlabel("")
     ax.legend(title="Risk Tier", bbox_to_anchor=(1.02, 1))
@@ -155,8 +198,7 @@ def chart_discount_by_rep(rep_discounts, output_dir, top_n=15):
     df = rep_discounts.nlargest(top_n, "discount_revenue_impact")
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    bars = ax.barh(df["sales_rep"], df["discount_revenue_impact"],
-                   color=COLORS["warning"], edgecolor="white")
+    bars = ax.barh(df["sales_rep"], df["discount_revenue_impact"], color=COLORS["warning"], edgecolor="white")
 
     # Highlight extreme discounters
     mean_impact = df["discount_revenue_impact"].mean()
@@ -164,10 +206,14 @@ def chart_discount_by_rep(rep_discounts, output_dir, top_n=15):
         if val > mean_impact * 1.5:
             bar.set_color(COLORS["danger"])
 
-    ax.set_title("Sales Reps with Highest Discount Revenue Impact — Red Flags Exceed 1.5× Average",
-                 fontsize=13, fontweight="bold", pad=15)
+    ax.set_title(
+        "Sales Reps with Highest Discount Revenue Impact — Red Flags Exceed 1.5× Average",
+        fontsize=13,
+        fontweight="bold",
+        pad=15,
+    )
     ax.set_xlabel("Total Discount Impact ($)")
-    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x/1000:.0f}K"))
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x / 1000:.0f}K"))
     ax.invert_yaxis()
     ax.spines[["top", "right"]].set_visible(False)
     save_chart(fig, os.path.join(output_dir, "04_discount_by_rep.png"))
@@ -176,24 +222,33 @@ def chart_discount_by_rep(rep_discounts, output_dir, top_n=15):
 def chart_engagement_vs_revenue(scorecard, output_dir):
     """Scatter: engagement vs revenue colored by risk tier."""
     df = scorecard.dropna(subset=["avg_engagement"]).copy()
-    tier_colors = {"Low": COLORS["success"], "Medium": "#F1C40F",
-                   "High": COLORS["warning"], "Critical": COLORS["danger"]}
+    tier_colors = {
+        "Low": COLORS["success"],
+        "Medium": "#F1C40F",
+        "High": COLORS["warning"],
+        "Critical": COLORS["danger"],
+    }
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
     for tier in ["Low", "Medium", "High", "Critical"]:
         mask = df["risk_tier"] == tier
         if mask.sum() == 0:
             continue
-        ax.scatter(df.loc[mask, "avg_engagement"],
-                   df.loc[mask, "annual_contract_value"],
-                   c=tier_colors.get(tier, COLORS["neutral"]),
-                   label=tier, alpha=0.6, s=60, edgecolors="white", linewidth=0.5)
+        ax.scatter(
+            df.loc[mask, "avg_engagement"],
+            df.loc[mask, "annual_contract_value"],
+            c=tier_colors.get(tier, COLORS["neutral"]),
+            label=tier,
+            alpha=0.6,
+            s=60,
+            edgecolors="white",
+            linewidth=0.5,
+        )
 
-    ax.set_title("Low Engagement + High ACV = Priority Intervention Targets",
-                 fontsize=14, fontweight="bold", pad=15)
+    ax.set_title("Low Engagement + High ACV = Priority Intervention Targets", fontsize=14, fontweight="bold", pad=15)
     ax.set_xlabel("Average Engagement Score")
     ax.set_ylabel("Annual Contract Value ($)")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x/1000:.0f}K"))
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"${x / 1000:.0f}K"))
     ax.legend(title="Risk Tier")
     ax.spines[["top", "right"]].set_visible(False)
     save_chart(fig, os.path.join(output_dir, "05_engagement_vs_revenue.png"))
@@ -205,18 +260,32 @@ def chart_collection_rate_trend(monthly_payments, output_dir):
     df["month"] = pd.to_datetime(df["month"])
 
     fig, ax1 = plt.subplots(figsize=FIGSIZE)
-    ax1.bar(df["month"], df["failed_pct"], color=COLORS["danger"],
-            alpha=0.4, width=20, label="Failed Payment %")
+    ax1.bar(df["month"], df["failed_pct"], color=COLORS["danger"], alpha=0.4, width=20, label="Failed Payment %")
     ax1.set_ylabel("Failed Payment %", color=COLORS["danger"])
 
     ax2 = ax1.twinx()
-    ax2.plot(df["month"], df["collection_rate"], color=COLORS["primary"],
-             linewidth=2.5, marker="o", markersize=5, label="Collection Rate %")
+    ax2.plot(
+        df["month"],
+        df["collection_rate"],
+        color=COLORS["primary"],
+        linewidth=2.5,
+        marker="o",
+        markersize=5,
+        label="Collection Rate %",
+    )
     ax2.set_ylabel("Collection Rate %", color=COLORS["primary"])
     ax2.set_ylim(80, 100)
 
-    ax1.set_title("Collection Rate Declining as Failed Payments Increase",
-                  fontsize=14, fontweight="bold", pad=15)
+    comparison_window = min(6, max(1, len(df) // 2))
+    early_rate = df["collection_rate"].head(comparison_window).mean()
+    late_rate = df["collection_rate"].tail(comparison_window).mean()
+    direction = "Improved" if late_rate >= early_rate else "Declined"
+    ax1.set_title(
+        f"Collection Rate {direction} {abs(late_rate - early_rate):.1f}pp Across the Observation Window",
+        fontsize=14,
+        fontweight="bold",
+        pad=15,
+    )
     lines1, labels1 = ax1.get_legend_handles_labels()
     lines2, labels2 = ax2.get_legend_handles_labels()
     ax1.legend(lines1 + lines2, labels1 + labels2, loc="lower left")
@@ -244,14 +313,22 @@ def chart_concentration_pareto(revenue_df, output_dir):
     idx_80 = np.searchsorted(cumulative.values, 80)
     pct_80 = x[idx_80] if idx_80 < len(x) else 100
     ax.axvline(pct_80, color=COLORS["danger"], linestyle="--", alpha=0.7)
-    ax.annotate(f"{pct_80:.0f}% of customers\ngenerate 80% of revenue",
-                xy=(pct_80, 80), xytext=(pct_80 + 15, 60),
-                fontsize=11, fontweight="bold",
-                arrowprops=dict(arrowstyle="->", color=COLORS["danger"]),
-                color=COLORS["danger"])
+    ax.annotate(
+        f"{pct_80:.0f}% of customers\ngenerate 80% of revenue",
+        xy=(pct_80, 80),
+        xytext=(pct_80 + 15, 60),
+        fontsize=11,
+        fontweight="bold",
+        arrowprops=dict(arrowstyle="->", color=COLORS["danger"]),
+        color=COLORS["danger"],
+    )
 
-    ax.set_title("Revenue Concentration: Pareto Analysis Shows Dependency on Few Accounts",
-                 fontsize=14, fontweight="bold", pad=15)
+    ax.set_title(
+        "Revenue Concentration: Pareto Analysis Shows Dependency on Few Accounts",
+        fontsize=14,
+        fontweight="bold",
+        pad=15,
+    )
     ax.set_xlabel("% of Customers (ranked by revenue)")
     ax.set_ylabel("Cumulative % of Revenue")
     ax.set_xlim(0, 100)
@@ -260,8 +337,7 @@ def chart_concentration_pareto(revenue_df, output_dir):
     save_chart(fig, os.path.join(output_dir, "07_concentration_pareto.png"))
 
 
-def generate_all_charts(revenue_df, scorecard, summary_metrics,
-                        rep_discounts, monthly_payments, output_dir):
+def generate_all_charts(revenue_df, scorecard, summary_metrics, rep_discounts, monthly_payments, output_dir):
     """Generate all analysis charts."""
     print("\nGenerating charts...")
     os.makedirs(output_dir, exist_ok=True)

@@ -1,30 +1,21 @@
-#!/usr/bin/env python3
-"""Rebuild the executive dashboard with a publication-ready design.
+"""Single source of truth for the existing executive-dashboard design."""
 
-Reads the data object already embedded in the current dashboard HTML
-(so the underlying numbers stay identical) and re-emits a fully
-redesigned single-file dashboard: Geist typography, a restrained
-indigo/neutral/red colour system, dominant KPI numbers, a leakage-gap
-hero chart, a driver heatmap and a polished light + dark theme.
-"""
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-DASH = ROOT / "dashboard" / "executive_dashboard.html"
 
 
 class _NumpySafe(json.JSONEncoder):
     """Serialise numpy scalars/arrays emitted by the analysis pipeline."""
 
     def default(self, obj):
-        if hasattr(obj, "item"):  # numpy scalar
-            return obj.item()
         if hasattr(obj, "tolist"):  # numpy array
             return obj.tolist()
+        if hasattr(obj, "item"):  # numpy scalar
+            return obj.item()
         return super().default(obj)
 
 
@@ -38,22 +29,18 @@ def serialize_js_payload(data: dict) -> str:
     )
 
 
-def extract_data(html: str) -> dict:
-    m = re.search(r"const D = (\{.*?\});", html, re.S)
-    if not m:
-        raise ValueError("Could not locate embedded data object in dashboard HTML.")
-    return json.loads(m.group(1))
-
-
 def render(data: dict) -> str:
-    """Render the publication-ready dashboard from a prepared data object.
-
-    `data` must match the structure produced by the analysis pipeline
-    (kpis, monthly_trend, segment_leakage_trend, risk_drivers,
-    tier_breakdown, segment_summary, accounts, filters, meta).
-    """
+    """Render the dashboard and bind its inline script to a CSP hash."""
     payload = serialize_js_payload(data)
-    return TEMPLATE.replace("__DATA__", payload)
+    html = TEMPLATE.replace("__DATA__", payload)
+    inline_script = next(
+        (script for script in re.findall(r"<script>(.*?)</script>", html, re.DOTALL) if "const D =" in script),
+        None,
+    )
+    if inline_script is None:
+        raise ValueError("Dashboard template is missing its inline application script.")
+    script_hash = base64.b64encode(hashlib.sha256(inline_script.encode()).digest()).decode()
+    return html.replace("__SCRIPT_HASH__", script_hash)
 
 
 TEMPLATE = r"""<!DOCTYPE html>
@@ -61,12 +48,12 @@ TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-__SCRIPT_HASH__' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>Revenue Leakage Intelligence — Executive Dashboard</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.6/index.min.css" integrity="sha384-o41ln8I0wAYC7IRJ/zDp6Y3LuqiKRcPuKdnmIyNCHxOGjDoJYPgKIPUPGcxGuFwc" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist-mono@5.2.6/index.min.css" integrity="sha384-YcqTr35U9FJ78LBhtcCE4Syhy87F3AUmA1QwgbF6Y2svoLQONlaLWG3RCiu7TdUZ" crossorigin="anonymous">
 <style>
-@import url('https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.6/index.min.css');
-@import url('https://cdn.jsdelivr.net/npm/@fontsource-variable/geist-mono@5.2.6/index.min.css');
-
 :root {
     --sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
@@ -420,7 +407,7 @@ td.num.dim { color: var(--text-3); }
     <!-- 01 · Overview -->
     <div class="section-head" style="margin-top:6px">
         <span class="idx">01</span><h2>Portfolio at a glance</h2>
-        <span class="hint">trailing 24 months · full book of business</span>
+        <span class="hint">24-month history · active portfolio at period end</span>
     </div>
     <div class="kpi-grid">
         <div class="kpi">
@@ -441,7 +428,7 @@ td.num.dim { color: var(--text-3); }
         <div class="kpi">
             <div class="label">Collection Rate</div>
             <div class="value tnum" id="kColl"></div>
-            <div class="meta"><span class="delta bad" id="kCollDelta"></span><span class="sub">vs prior yr</span></div>
+            <div class="meta"><span class="delta" id="kCollDelta"></span><span class="sub">first vs last 6m</span></div>
         </div>
         <div class="kpi">
             <div class="label">High-Risk Accounts</div>
@@ -623,10 +610,7 @@ const blendOver = (fgHex, a, bgHex) => {
     const mix = (f,b) => Math.round(f*a + b*(1-a));
     return `#${[mix(fr,br),mix(fgc,bgc),mix(fb,bb)].map(x=>x.toString(16).padStart(2,'0')).join('')}`;
 };
-// Picks the text color (light or dark) that gives the higher, WCAG-safer
-// contrast against a semi-transparent fill actually blended over its panel —
-// a fixed light/dark threshold breaks whenever the accent hue or its alpha
-// ramp changes, so we measure the real contrast instead of guessing it.
+// Choose the higher-contrast text color against the blended cell fill.
 const bestTextOn = (fillHex, a, surfaceHex, lightText, darkText) => {
     const blended = blendOver(fillHex, a, surfaceHex);
     return contrastRatio(lightText, blended) >= contrastRatio(darkText, blended) ? lightText : darkText;
@@ -783,22 +767,27 @@ function heatmap() {
 /* ── KPIs + lede ────────────────────────────── */
 function fillKPIs() {
     const k = D.kpis;
+    const leakageWorsened = k.leakage_trend >= 0;
+    const collectionImproved = k.coll_trend >= 0;
     document.getElementById('kArr').textContent = f$(k.total_arr);
     document.getElementById('kArrSub').textContent = k.total_customers.toLocaleString() + ' active accounts';
     document.getElementById('kLeak').textContent = f$(k.total_leakage);
     document.getElementById('kLeakSub').textContent = k.leakage_rate + '% of contracted';
-    document.getElementById('kLeakDelta').innerHTML = arrow(true) + Math.abs(k.leakage_trend).toFixed(1) + 'pp';
+    document.getElementById('kLeakDelta').className = 'delta ' + (leakageWorsened ? 'bad' : 'good');
+    document.getElementById('kLeakDelta').innerHTML = arrow(leakageWorsened) + Math.abs(k.leakage_trend).toFixed(1) + 'pp';
     document.getElementById('kRisk').textContent = f$(k.total_at_risk);
     document.getElementById('kRiskSub').textContent = k.at_risk_pct + '% of ARR';
     document.getElementById('kColl').textContent = k.avg_collection + '%';
-    document.getElementById('kCollDelta').innerHTML = arrow(false) + Math.abs(k.coll_trend).toFixed(1) + 'pp';
+    document.getElementById('kCollDelta').className = 'delta ' + (collectionImproved ? 'good' : 'bad');
+    document.getElementById('kCollDelta').innerHTML = arrow(collectionImproved) + Math.abs(k.coll_trend).toFixed(1) + 'pp';
     document.getElementById('kHigh').textContent = k.high_risk_count;
     document.getElementById('kHighSub').textContent = 'critical + high tier';
 
     document.getElementById('lede').innerHTML =
-        `<strong>${f$(k.total_leakage)} is leaking from the book every year</strong> — ${k.leakage_rate}% of contracted ` +
+        `<strong>${f$(k.total_leakage)} leaked over the ${D.meta.total_months}-month observation window</strong> — ${k.leakage_rate}% of contracted ` +
         `revenue never converts to cash. A further <span class="num">${f$(k.total_at_risk)}</span> sits at elevated risk across ` +
-        `${k.high_risk_count} accounts, while collection has slipped <span class="num">${Math.abs(k.coll_trend)}pp</span> year on year.`;
+        `${k.high_risk_count} active accounts, while collection ${collectionImproved ? 'improved' : 'declined'} ` +
+        `<span class="num">${Math.abs(k.coll_trend)}pp</span> from the first six months to the last six months.`;
 
     const mt = D.meta;
     document.getElementById('period').textContent = mt.period_start + ' → ' + mt.period_end;
@@ -904,18 +893,3 @@ document.getElementById('themeToggle').addEventListener('click', ()=>{
 </body>
 </html>
 """
-
-
-def main() -> None:
-    html = DASH.read_text(encoding="utf-8")
-    try:
-        data = extract_data(html)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-    out = render(data)
-    DASH.write_text(out, encoding="utf-8")
-    print(f"Wrote redesigned dashboard → {DASH.relative_to(ROOT)} ({len(out):,} bytes)")
-
-
-if __name__ == "__main__":
-    main()

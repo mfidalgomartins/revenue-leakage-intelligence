@@ -57,8 +57,8 @@ def test_check_suspicious_values_flags_future_dates():
 def test_print_profile_renders_numeric_and_categorical_sections(capsys):
     df = pd.DataFrame(
         {
-            "amount": [10, 0, -5, 20],          # exercises range/mean/negatives/zeros
-            "category": ["a", "a", "b", "c"],   # exercises the top-values branch
+            "amount": [10, 0, -5, 20],  # exercises range/mean/negatives/zeros
+            "category": ["a", "a", "b", "c"],  # exercises the top-values branch
         }
     )
 

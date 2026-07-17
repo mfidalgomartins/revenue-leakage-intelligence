@@ -1,20 +1,15 @@
-"""
-Data Profiling Module
-Formal data profiling workflow: types, nulls, distributions, coverage, anomalies.
-"""
-from datetime import datetime
+"""Profile dataframe shape, types, distributions, and suspicious values."""
 
 import pandas as pd
 
 
 def profile_dataframe(df, name="dataset"):
-    """Run comprehensive profiling on a DataFrame."""
+    """Build a deterministic profile for one dataframe."""
     if not isinstance(df, pd.DataFrame):
-        raise TypeError("df deve ser um pandas DataFrame.")
+        raise TypeError("df must be a pandas DataFrame.")
 
     report = {
         "dataset_name": name,
-        "profiled_at": datetime.now().isoformat(),
         "row_count": len(df),
         "column_count": len(df.columns),
         "duplicate_rows": df.duplicated().sum(),
@@ -32,39 +27,47 @@ def profile_dataframe(df, name="dataset"):
         }
 
         if pd.api.types.is_bool_dtype(df[col]):
-            col_info.update({
-                "true_count": int(df[col].sum()),
-                "true_pct": round(df[col].mean() * 100, 2),
-            })
+            col_info.update(
+                {
+                    "true_count": int(df[col].sum()),
+                    "true_pct": round(df[col].mean() * 100, 2),
+                }
+            )
         elif pd.api.types.is_numeric_dtype(df[col]):
             desc = df[col].describe()
-            col_info.update({
-                "mean": round(float(desc.get("mean", 0)), 2),
-                "std": round(float(desc.get("std", 0)), 2),
-                "min": float(desc.get("min", 0)),
-                "p25": float(desc.get("25%", 0)),
-                "median": float(desc.get("50%", 0)),
-                "p75": float(desc.get("75%", 0)),
-                "max": float(desc.get("max", 0)),
-                "zeros": int((df[col] == 0).sum()),
-                "negatives": int((df[col] < 0).sum()),
-            })
+            col_info.update(
+                {
+                    "mean": round(float(desc.get("mean", 0)), 2),
+                    "std": round(float(desc.get("std", 0)), 2),
+                    "min": float(desc.get("min", 0)),
+                    "p25": float(desc.get("25%", 0)),
+                    "median": float(desc.get("50%", 0)),
+                    "p75": float(desc.get("75%", 0)),
+                    "max": float(desc.get("max", 0)),
+                    "zeros": int((df[col] == 0).sum()),
+                    "negatives": int((df[col] < 0).sum()),
+                }
+            )
         elif pd.api.types.is_datetime64_any_dtype(df[col]):
-            col_info.update({
-                "min_date": str(df[col].min()),
-                "max_date": str(df[col].max()),
-                "date_range_days": (df[col].max() - df[col].min()).days,
-            })
+            col_info.update(
+                {
+                    "min_date": str(df[col].min()),
+                    "max_date": str(df[col].max()),
+                    "date_range_days": (df[col].max() - df[col].min()).days,
+                }
+            )
         elif df[col].dtype == "object" or pd.api.types.is_string_dtype(df[col]):
             # Catch both legacy object columns and pandas >= 2.1 StringDtype,
             # which otherwise skips categorical/text profiling entirely.
             vc = df[col].value_counts()
             text_values = df[col].dropna().astype("string")
             avg_length = text_values.str.len().mean()
-            col_info.update({
-                "top_values": vc.head(5).to_dict(),
-                "avg_length": round(float(avg_length), 1) if pd.notna(avg_length) else None,
-            })
+            col_info.update(
+                {
+                    "top_values": vc.head(5).to_dict(),
+                    "avg_length": round(float(avg_length), 1) if pd.notna(avg_length) else None,
+                }
+            )
 
         report["columns"][col] = col_info
 
@@ -73,12 +76,12 @@ def profile_dataframe(df, name="dataset"):
 
 def print_profile(report):
     """Print a formatted profiling report."""
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print(f"DATA PROFILE: {report['dataset_name']}")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"Rows: {report['row_count']:,}  |  Columns: {report['column_count']}")
     print(f"Duplicates: {report['duplicate_rows']:,}  |  Memory: {report['memory_mb']} MB")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
 
     for col, info in report["columns"].items():
         null_flag = " ⚠️" if info["null_pct"] > 5 else ""
@@ -97,7 +100,7 @@ def print_profile(report):
             top3 = dict(list(info["top_values"].items())[:3])
             print(f"    Top: {top3}")
 
-    print(f"\n{'='*60}\n")
+    print(f"\n{'=' * 60}\n")
     return report
 
 

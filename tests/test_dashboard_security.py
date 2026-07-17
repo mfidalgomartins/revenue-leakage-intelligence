@@ -4,14 +4,13 @@ import numpy as np
 import pandas as pd
 
 import src.build_executive_dashboard as dashboard
-from scripts.redesign_dashboard import serialize_js_payload
-from src.build_executive_dashboard import NpEncoder, _safe_json_for_script
+from src.dashboard_template import render, serialize_js_payload
 
 
-def test_np_encoder_serializes_numpy_scalars_and_arrays():
+def test_dashboard_serializer_handles_numpy_values():
     payload = {"i": np.int64(3), "f": np.float64(1.5), "a": np.array([1, 2])}
 
-    decoded = json.loads(json.dumps(payload, cls=NpEncoder))
+    decoded = json.loads(serialize_js_payload(payload))
 
     assert decoded == {"i": 3, "f": 1.5, "a": [1, 2]}
 
@@ -26,6 +25,9 @@ def test_main_writes_dashboard_via_publication_template(processed_dataset, tmp_p
 
     html = (out / "executive_dashboard.html").read_text(encoding="utf-8")
     assert "Revenue Leakage Intelligence" in html
+    assert "Content-Security-Policy" in html
+    assert 'integrity="sha384-' in html
+    assert "__SCRIPT_HASH__" not in html
     assert len(html) > 10_000
 
 
@@ -38,16 +40,7 @@ def test_dashboard_payload_escapes_script_closing_tags():
     assert json.loads(encoded)["accounts"][0]["company"].startswith("</script>")
 
 
-def test_legacy_dashboard_payload_escapes_script_closing_tags():
-    payload = {"company": "</script>"}
-
-    encoded = _safe_json_for_script(payload)
-
-    assert "</script>" not in encoded.lower()
-    assert json.loads(encoded)["company"] == "</script>"
-
-
-def test_load_and_prepare_and_build_html_from_fixture_csvs(tmp_path, monkeypatch):
+def test_load_and_prepare_and_render_from_fixture_csvs(tmp_path, monkeypatch):
     raw = tmp_path / "raw"
     proc = tmp_path / "processed"
     raw.mkdir()
@@ -64,6 +57,8 @@ def test_load_and_prepare_and_build_html_from_fixture_csvs(tmp_path, monkeypatch
             "annual_contract_value": [12000, 24000],
             "sales_rep": ["REP-001", "REP-002"],
             "is_churned": [False, False],
+            "customer_status": ["active", "active"],
+            "churn_date": [None, None],
         }
     ).to_csv(raw / "customers.csv", index=False)
     pd.DataFrame(
@@ -113,7 +108,7 @@ def test_load_and_prepare_and_build_html_from_fixture_csvs(tmp_path, monkeypatch
     monkeypatch.setattr(dashboard, "PROC", proc)
 
     data = dashboard.load_and_prepare()
-    html = dashboard.build_html(data)
+    html = render(data)
 
     assert data["kpis"]["total_customers"] == 2
     assert "const D =" in html

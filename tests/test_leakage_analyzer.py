@@ -38,7 +38,7 @@ def test_detect_silent_churn_missing_columns_raises():
     except ValueError as exc:
         assert "engagement_score" in str(exc)
     else:
-        raise AssertionError("Era esperado ValueError para coluna em falta.")
+        raise AssertionError("Expected ValueError for a missing required column.")
 
 
 def test_detect_silent_churn_flags_declining_low_engagement_only():
@@ -46,9 +46,15 @@ def test_detect_silent_churn_flags_declining_low_engagement_only():
         {
             "customer_id": ["C1", "C1", "C1", "C2", "C2", "C2", "C3", "C3", "C3"],
             "month": [
-                "2025-01-01", "2025-02-01", "2025-03-01",
-                "2025-01-01", "2025-02-01", "2025-03-01",
-                "2025-01-01", "2025-02-01", "2025-03-01",
+                "2025-01-01",
+                "2025-02-01",
+                "2025-03-01",
+                "2025-01-01",
+                "2025-02-01",
+                "2025-03-01",
+                "2025-01-01",
+                "2025-02-01",
+                "2025-03-01",
             ],
             "engagement_score": [35, 25, 15, 70, 72, 74, 25, 25, 25],
             "mrr_billed": [1000, 1000, 1000, 800, 800, 800, 500, 500, 500],
@@ -85,7 +91,7 @@ def test_detect_deterioration_flags_sustained_decline_and_skips_short_history():
 
 def test_analyze_discounts_rep_impact_matches_direct_calculation():
     revenue = _sample_revenue()
-    _, rep_discounts, _ = analyze_discounts(revenue)
+    _, rep_discounts = analyze_discounts(revenue)
 
     expected = (
         revenue.assign(discount_impact=revenue["mrr_contracted"] - revenue["mrr_billed"])
@@ -118,10 +124,14 @@ def test_build_leakage_scorecard_composite_formula():
             "sales_rep": ["REP-001"],
         }
     )
-    churn = pd.DataFrame({"customer_id": ["C1"], "risk_score_churn": [20], "avg_engagement": [35], "engagement_slope": [-3]})
+    churn = pd.DataFrame(
+        {"customer_id": ["C1"], "risk_score_churn": [20], "avg_engagement": [35], "engagement_slope": [-3]}
+    )
     deterioration = pd.DataFrame({"customer_id": ["C1"], "risk_score_deterioration": [40], "mrr_change_pct": [-18]})
     discounts = pd.DataFrame({"customer_id": ["C1"], "risk_score_discount": [30], "avg_discount": [10]})
-    payments = pd.DataFrame({"customer_id": ["C1"], "risk_score_payment": [50], "collection_rate": [82], "total_gap": [500]})
+    payments = pd.DataFrame(
+        {"customer_id": ["C1"], "risk_score_payment": [50], "collection_rate": [82], "total_gap": [500]}
+    )
 
     scorecard = build_leakage_scorecard(churn, deterioration, discounts, payments, customers)
     expected = round(20 * 0.30 + 40 * 0.25 + 30 * 0.20 + 50 * 0.25, 1)
@@ -137,6 +147,17 @@ def test_analyze_concentration_handles_zero_revenue_without_nan_shares():
     assert concentration["top_10pct_revenue_share"] == 0
     assert all(value == 0 for value in concentration["segment_shares"].values())
     assert all(value == 0 for value in concentration["industry_shares"].values())
+
+
+def test_analyze_concentration_uses_period_end_portfolio():
+    revenue = _sample_revenue()
+    revenue.loc[revenue["month"].eq("2025-01-01"), "mrr_billed"] = 1_000_000
+
+    concentration = analyze_concentration(revenue)
+
+    latest = revenue.loc[revenue["month"].eq("2025-03-01")].groupby("customer_id")["mrr_billed"].sum()
+    expected_top_share = latest.nlargest(1).sum() / latest.sum() * 100
+    assert concentration["top_10pct_revenue_share"] == round(expected_top_share, 1)
 
 
 def test_compute_summary_metrics_handles_no_discounts():
@@ -187,3 +208,42 @@ def test_build_leakage_scorecard_requires_risk_inputs_by_default():
             pd.DataFrame({"customer_id": ["C1"]}),
             customers,
         )
+
+
+def test_build_leakage_scorecard_excludes_churned_customers():
+    customers = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C2"],
+            "company_name": ["Active", "Exited"],
+            "segment": ["SMB", "SMB"],
+            "region": ["Europe", "Europe"],
+            "industry": ["Tech", "Tech"],
+            "annual_contract_value": [12000, 24000],
+            "sales_rep": ["REP-001", "REP-001"],
+            "customer_status": ["active", "churned"],
+        }
+    )
+    churn = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C2"],
+            "risk_score_churn": [10, 90],
+            "avg_engagement": [50, 5],
+            "engagement_slope": [0, -10],
+        }
+    )
+    deterioration = pd.DataFrame(
+        {"customer_id": ["C1", "C2"], "risk_score_deterioration": [10, 90], "mrr_change_pct": [0, -50]}
+    )
+    discounts = pd.DataFrame({"customer_id": ["C1", "C2"], "risk_score_discount": [10, 90], "avg_discount": [2, 30]})
+    payments = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C2"],
+            "risk_score_payment": [10, 90],
+            "collection_rate": [98, 10],
+            "total_gap": [10, 5000],
+        }
+    )
+
+    result = build_leakage_scorecard(churn, deterioration, discounts, payments, customers)
+
+    assert result["customer_id"].tolist() == ["C1"]

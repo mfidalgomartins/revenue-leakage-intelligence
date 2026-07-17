@@ -22,10 +22,13 @@ def test_generate_all_charts_creates_expected_png_files(tmp_path):
             "annual_contract_value": [12000, 18000],
         }
     )
-    summary = {"total_arr": 30000, "total_revenue_at_risk": 5000, "pct_revenue_at_risk": 16.7}
-    rep_discounts = pd.DataFrame(
-        {"sales_rep": ["REP-001", "REP-002"], "discount_revenue_impact": [1200, 300]}
-    )
+    summary = {
+        "total_contracted_revenue": 7500,
+        "total_collected_revenue": 6900,
+        "discount_leakage": 200,
+        "collection_gap": 400,
+    }
+    rep_discounts = pd.DataFrame({"sales_rep": ["REP-001", "REP-002"], "discount_revenue_impact": [1200, 300]})
     monthly_payments = pd.DataFrame(
         {
             "month": ["2025-01-01", "2025-02-01", "2025-03-01"],
