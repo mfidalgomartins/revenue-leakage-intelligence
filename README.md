@@ -1,15 +1,33 @@
+<div align="center">
+
 # Revenue Leakage Intelligence
 
-Deterministic Python pipeline for quantifying B2B SaaS revenue leakage and prioritizing active accounts for intervention.
-
-[**Live dashboard**](https://mfidalgomartins.github.io/revenue-leakage-intelligence/) · [**Executive report**](outputs/reports/revenue_leakage_intelligence_report.pdf) · [Methodology](docs/methodology.md)
+**Deterministic Python pipeline for quantifying B2B SaaS revenue leakage and prioritizing active accounts for intervention.**
 
 [![CI](https://github.com/mfidalgomartins/revenue-leakage-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/mfidalgomartins/revenue-leakage-intelligence/actions/workflows/ci.yml)
 [![Python 3.11–3.14](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue)](requirements.txt)
 [![Coverage 96%](https://img.shields.io/badge/coverage-96%25-brightgreen)](pytest.ini)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-![Executive dashboard preview](docs/dashboard-preview.png)
+[![Open the Live Dashboard](https://img.shields.io/badge/-Open%20the%20Live%20Dashboard-0b3d91?style=for-the-badge&logo=googlechrome&logoColor=white)](https://mfidalgomartins.github.io/revenue-leakage-intelligence/)
+[![Read the Analytical Report](https://img.shields.io/badge/-Read%20the%20Analytical%20Report-7a1712?style=for-the-badge&logo=adobeacrobatreader&logoColor=white)](outputs/reports/revenue_leakage_intelligence_report.pdf)
+
+[Methodology](docs/methodology.md) · the report button opens the 50-page PDF directly in GitHub's built-in viewer, no download required
+
+<table>
+<tr>
+<td width="55%" align="center"><b>Executive dashboard</b><br><sub>interactive, filterable, live</sub><br><br><img src="docs/dashboard-preview.png" width="100%" alt="Executive dashboard preview"></td>
+<td width="45%" align="center"><b>Executive report</b><br><sub>50-page print-craft PDF</sub><br><br><img src="docs/report-preview.png" width="100%" alt="Executive report cover preview"></td>
+</tr>
+</table>
+
+</div>
+
+## Executive Summary
+
+Revenue leakage rarely announces itself as a single line item — it accumulates quietly across discounting, late or failed payments, and disengaged accounts until a portfolio review forces the question. This project answers that question for a 500-account B2B SaaS book: it quantifies **$5.5M of realized leakage** (17.2% of contracted revenue) over a 24-month window, isolates **$2.4M of exposure** still sitting in 56 active high- and critical-risk accounts, and turns that into a **prioritized, evidence-backed intervention queue** — 50 accounts, $356.0K of expected value — instead of a spreadsheet of anomalies for someone else to triage.
+
+The two outputs above are the deliverables a Finance or Revenue Operations stakeholder actually consumes: an interactive dashboard for ongoing portfolio monitoring, and a print-ready PDF for a board or leadership review. Everything else in this repository — the source adapters, the risk model, the 98 fail-closed checks, the OOT calibration — exists to make those two artifacts trustworthy and reproducible.
 
 ## Flagship Deliverables
 
